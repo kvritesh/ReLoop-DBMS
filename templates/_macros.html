@@ -1,0 +1,37 @@
+{% macro pill(value, text=None) -%}
+  <span class="pill pill-{{ value|tone }}">{{ text or (value|label) }}</span>
+{%- endmacro %}
+
+{% macro meter(value, max_value, tone='green') -%}
+  {% set pct = 0 if not max_value else ((value or 0)|float / max_value|float * 100) %}
+  <span class="meter meter-{{ tone }}"><span style="width: {{ [pct, 100]|min|round(1) }}%"></span></span>
+{%- endmacro %}
+
+{% macro fulfil(pct) -%}
+  {% if pct is none %}<span class="muted">no request</span>
+  {% else %}
+    {% set tone = 'green' if pct >= 100 else ('amber' if pct >= 60 else 'red') %}
+    <span class="fulfil">{{ meter(pct, 100, tone) }}<span class="fulfil-num">{{ pct|round|int }}%</span></span>
+  {% endif %}
+{%- endmacro %}
+
+{% macro empty(text) -%}
+  <div class="empty">{{ text }}</div>
+{%- endmacro %}
+
+{% macro post_button(url, text, cls='btn', confirm=None, extra=None) -%}
+  <form method="post" action="{{ url }}" class="inline"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    {% if extra %}{% for k, v in extra.items() %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endfor %}{% endif %}
+    <button type="submit" class="{{ cls }}">{{ text }}</button>
+  </form>
+{%- endmacro %}
+
+{% macro sql_block(sql, title='SQL behind this view') -%}
+  <details class="sql-details">
+    <summary>{{ title }}</summary>
+    <pre class="sql">{{ sql }}</pre>
+  </details>
+{%- endmacro %}
+
+{% macro csrf() -%}<input type="hidden" name="_csrf" value="{{ csrf_token() }}">{%- endmacro %}

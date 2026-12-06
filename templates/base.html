@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ReLoop{% endblock %} · ReLoop</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%231f6f50'/><path d='M10 17a6 6 0 1 0 2-7.5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round'/><path d='M8 7v5h5' stroke='white' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+{% set nav = [
+  ('Overview', [('dashboard.index', 'Dashboard')]),
+  ('Operations', [('events.index', 'Events'), ('requests.index', 'Requests'),
+                  ('circulation.desk', 'Circulation desk'), ('circulation.maintenance', 'Maintenance')]),
+  ('Inventory', [('inventory.resources', 'Resources'), ('inventory.units', 'Physical units')]),
+  ('Insights', [('reports.index', 'Reports'), ('sqllab.index', 'SQL Lab'), ('dashboard.schema', 'Schema')]),
+  ('Admin', [('directory.index', 'Directory')]),
+] %}
+<div class="shell">
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="{{ url_for('dashboard.index') }}">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#2f8f68"/><path d="M10 17a6 6 0 1 0 2-7.5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M8 7v5h5" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span><strong>ReLoop</strong><small>Event resource circulation</small></span>
+    </a>
+    <button class="nav-toggle" type="button" aria-controls="nav" aria-expanded="false" data-toggle-nav>Menu</button>
+    <nav id="nav">
+      {% for section, links in nav %}
+        <div class="nav-section">{{ section }}</div>
+        {% for ep, text in links %}
+          {% set bp = ep.split('.')[0] %}
+          {% set active = endpoint == ep or (ep == 'events.index' and endpoint.startswith('events.'))
+               or (ep == 'requests.index' and endpoint.startswith('requests.'))
+               or (ep == 'inventory.resources' and endpoint in ['inventory.resources', 'inventory.resource_detail'])
+               or (ep == 'inventory.units' and endpoint in ['inventory.units', 'inventory.unit_detail'])
+               or (ep == 'reports.index' and endpoint.startswith('reports.'))
+               or (ep == 'directory.index' and endpoint == 'directory.listing') %}
+          <a href="{{ url_for(ep) }}" class="{{ 'active' if active }}">{{ text }}</a>
+        {% endfor %}
+      {% endfor %}
+    </nav>
+    <div class="sidebar-foot">MySQL · Flask · {{ today.strftime('%d %b %Y') }}</div>
+  </aside>
+  <main class="main">
+    <header class="page-head">
+      <div>
+        {% block crumbs %}{% endblock %}
+        <h1>{% block heading %}{% endblock %}</h1>
+        {% block subheading %}{% endblock %}
+      </div>
+      <div class="head-actions">{% block actions %}{% endblock %}</div>
+    </header>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flashes">
+          {% for cat, msg in messages %}
+            <div class="flash flash-{{ cat }}" role="status">{{ msg }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

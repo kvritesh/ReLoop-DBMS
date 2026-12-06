@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, fulfil, empty %}
+{% block title %}Events{% endblock %}
+{% block heading %}Events{% endblock %}
+{% block subheading %}<p class="sub">Upcoming events first, then past events. Data from view <code>v_event_overview</code>.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('directory.create', name='events') }}">New event</a>{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a href="{{ url_for('events.index', q=filters.q, dept=filters.dept, type=filters.type) }}" class="{{ 'active' if not filters.status }}">All <span>{{ counts.values()|sum }}</span></a>
+  {% for s in ['PLANNED', 'ONGOING', 'COMPLETED', 'CANCELLED'] %}
+    <a href="{{ url_for('events.index', status=s, q=filters.q, dept=filters.dept, type=filters.type) }}" class="{{ 'active' if filters.status == s }}">{{ s|label }} <span>{{ counts.get(s, 0) }}</span></a>
+  {% endfor %}
+</div>
+<form class="filters" method="get">
+  <input type="hidden" name="status" value="{{ filters.status }}">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Search title, venue or organiser" aria-label="Search">
+  <select name="dept" aria-label="Department"><option value="">All departments</option>
+    {% for d in depts %}<option {{ 'selected' if filters.dept == d.dept_code }}>{{ d.dept_code }}</option>{% endfor %}
+  </select>
+  <select name="type" aria-label="Type"><option value="">All types</option>
+    {% for t in ['FEST','WORKSHOP','SEMINAR','SPORTS','CULTURAL','CONFERENCE','MEETUP'] %}<option value="{{ t }}" {{ 'selected' if filters.type == t }}>{{ t|label }}</option>{% endfor %}
+  </select>
+  <button class="btn">Filter</button>
+  {% if filters.q or filters.dept or filters.type %}<a class="link" href="{{ url_for('events.index', status=filters.status) }}">Clear</a>{% endif %}
+</form>
+<section class="card flush">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Event</th><th>Type</th><th>Dates</th><th>Host</th><th>Venue</th><th class="num">Attendance</th><th>Status</th><th class="w-fulfil">Demand covered</th></tr></thead>
+    <tbody>
+    {% for e in rows %}
+      <tr class="{{ 'row-muted' if e.status == 'CANCELLED' }}">
+        <td><a class="strong" href="{{ url_for('events.detail', item_id=e.event_id) }}">{{ e.title }}</a><div class="muted small">{{ e.organizer }}</div></td>
+        <td>{{ e.event_type|label }}</td>
+        <td class="nowrap">{{ e.start_date|d }}{% if e.duration_days > 1 %}<div class="muted small">{{ e.duration_days }} days</div>{% endif %}</td>
+        <td>{{ e.dept_code }}</td>
+        <td>{{ e.venue_name }}</td>
+        <td class="num">{{ e.expected_attendance|num }}</td>
+        <td>{{ pill(e.status) }}</td>
+        <td>{{ fulfil(e.fulfilment_pct) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('No events match these filters.') }}{% endif %}
+</section>
+{% endblock %}

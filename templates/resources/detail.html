@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, empty, post_button %}
+{% block title %}{{ r.resource_name }}{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('inventory.resources') }}">Resources</a>{% endblock %}
+{% block heading %}{{ r.resource_name }} <span class="mono muted h-sku">{{ r.sku }}</span>{% endblock %}
+{% block subheading %}<p class="sub">{{ r.category_name }}{% if desc %} · {{ desc }}{% endif %}</p>{% endblock %}
+{% block actions %}
+  <a class="btn" href="{{ url_for('directory.create', name='units', resource_id=r.resource_id) }}">Add unit</a>
+  <a class="btn" href="{{ url_for('directory.edit', name='resources', item_id=r.resource_id) }}">Edit</a>
+  {{ post_button(url_for('directory.delete', name='resources', item_id=r.resource_id), 'Delete', 'btn btn-ghost-danger',
+      'Delete this resource type? It is protected by FOREIGN KEYs while units or requests reference it.') }}
+{% endblock %}
+{% block content %}
+<section class="kpis kpis-5">
+  <div class="kpi"><span class="kpi-label">Units</span><span class="kpi-value">{{ r.total_units }}</span><span class="kpi-foot">{{ r.available_units }} available now</span></div>
+  <div class="kpi"><span class="kpi-label">Reuses</span><span class="kpi-value">{{ r.total_reuses|num }}</span><span class="kpi-foot">{{ (r.total_reuses / (r.total_units or 1))|round(1) }} per unit</span></div>
+  <div class="kpi kpi-accent"><span class="kpi-label">Spend avoided</span><span class="kpi-value">{{ r.cost_avoided|inr }}</span><span class="kpi-foot">{{ r.single_use_cost|inr }} per reuse</span></div>
+  <div class="kpi kpi-accent"><span class="kpi-label">Waste avoided</span><span class="kpi-value">{{ r.waste_avoided_kg|num(1) }}<small> kg</small></span><span class="kpi-foot">{{ r.waste_per_use_kg }} kg per reuse</span></div>
+  <div class="kpi"><span class="kpi-label">Pool value</span><span class="kpi-value">{{ r.pool_value|inr }}</span><span class="kpi-foot">{{ r.unit_value|inr }} per unit</span></div>
+</section>
+<div class="grid grid-2-1">
+  <section class="card flush">
+    <div class="card-head pad"><h2>Physical units</h2><span class="muted small">live status from <code>v_unit_status</code></span></div>
+    {% if units %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Asset tag</th><th>Owner</th><th>Condition</th><th>Status</th><th class="num">Times used</th><th>Last returned</th><th>Location</th></tr></thead>
+      <tbody>
+      {% for u in units %}
+        <tr><td><a class="mono strong" href="{{ url_for('inventory.unit_detail', item_id=u.unit_id) }}">{{ u.asset_tag }}</a></td>
+          <td>{{ u.owner_dept }}</td><td>{{ pill(u.condition_state) }}</td><td>{{ pill(u.live_status) }}</td>
+          <td class="num">{{ u.times_used }}</td><td class="nowrap">{{ u.last_returned_on|d if u.last_returned_on else '-' }}</td><td class="small">{{ u.storage_location }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('No units registered for this resource yet.') }}{% endif %}
+  </section>
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Upcoming demand</h2></div>
+      {% if demand %}
+      <ul class="list">
+        {% for d in demand %}
+          <li><a class="strong" href="{{ url_for('requests.detail', item_id=d.request_id) }}">{{ d.title }}</a>
+            <span class="muted">{{ d.start_date|d }} · wants {{ d.qty_requested }}, {{ d.allocated }} allocated, {{ d.free_in_window }} free {{ pill(d.status) }}</span></li>
+        {% endfor %}
+      </ul>
+      {% else %}{{ empty('No open requests for this resource.') }}{% endif %}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Contributed by</h2></div>
+      <ul class="legend">
+        {% for o in by_owner %}<li><span>{{ o.owner_dept }}</span><strong>{{ o.n }}</strong><span class="muted">units</span></li>{% endfor %}
+      </ul>
+    </section>
+  </div>
+</div>
+{% endblock %}

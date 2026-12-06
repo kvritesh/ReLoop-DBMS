@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, fulfil, empty, post_button, meter %}
+{% block title %}{{ e.title }}{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('events.index') }}">Events</a>{% endblock %}
+{% block heading %}{{ e.title }} {{ pill(e.status) }}{% endblock %}
+{% block subheading %}<p class="sub">{{ e.event_type|label }} · {{ e.dept_name }} · {{ e.venue_name }} · {{ e.start_date|d }}{% if e.end_date != e.start_date %} – {{ e.end_date|d }}{% endif %}</p>{% endblock %}
+{% block actions %}
+  {% if e.status in ['PLANNED', 'ONGOING'] %}<a class="btn btn-primary" href="{{ url_for('requests.create', event_id=e.event_id) }}">Request resources</a>{% endif %}
+  <a class="btn" href="{{ url_for('directory.edit', name='events', item_id=e.event_id) }}">Edit</a>
+  {{ post_button(url_for('directory.delete', name='events', item_id=e.event_id), 'Delete', 'btn btn-ghost-danger',
+       'Delete this event? Events that already have requests are protected by a FOREIGN KEY (RESTRICT).') }}
+{% endblock %}
+{% block content %}
+<div class="grid grid-1-2">
+  <section class="card">
+    <div class="card-head"><h2>Details</h2></div>
+    <dl class="facts">
+      <dt>Organiser</dt><dd>{{ e.organizer }}<div class="muted small">{{ info.email }}{% if info.phone %} · {{ info.phone }}{% endif %}</div></dd>
+      <dt>Venue</dt><dd>{{ e.venue_name }} <span class="muted">({{ info.building }}, capacity {{ info.capacity|num }}{{ ', outdoor' if info.is_outdoor }})</span></dd>
+      <dt>Expected attendance</dt><dd>{{ e.expected_attendance|num }}{% if e.expected_attendance > info.capacity %} <span class="pill pill-red">exceeds capacity</span>{% endif %}</dd>
+      <dt>Duration</dt><dd>{{ e.duration_days }} day{{ 's' if e.duration_days > 1 }}</dd>
+      <dt>Demand covered</dt><dd>{{ fulfil(e.fulfilment_pct) }}</dd>
+      {% if info.description %}<dt>About</dt><dd>{{ info.description }}</dd>{% endif %}
+    </dl>
+    <div class="card-head mt"><h2>Lifecycle</h2></div>
+    <div class="btn-row">
+      {% if e.status == 'PLANNED' %}{{ post_button(url_for('events.set_status', item_id=e.event_id), 'Mark ongoing', 'btn', extra={'status': 'ONGOING'}) }}{% endif %}
+      {% if e.status in ['PLANNED', 'ONGOING'] %}
+        {{ post_button(url_for('events.set_status', item_id=e.event_id), 'Mark completed', 'btn', extra={'status': 'COMPLETED'}) }}
+        {{ post_button(url_for('events.set_status', item_id=e.event_id), 'Cancel event', 'btn btn-ghost-danger',
+             'Cancel this event? A trigger will cancel its open requests and release reserved units.', {'status': 'CANCELLED'}) }}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Circulation impact</h2><span class="muted small">units checked out or returned</span></div>
+    <div class="mini-kpis">
+      <div><span>{{ impact.reuses|num }}</span>units reused</div>
+      <div><span>{{ impact.cost|inr }}</span>spend avoided</div>
+      <div><span>{{ impact.waste|num(1) }} kg</span>waste avoided</div>
+      <div><span>{{ impact.borrowed_units or 0 }}</span>borrowed from {{ (impact.owner_depts or 1) - 1 if impact.borrowed_units else 0 }}+ other depts</div>
+    </div>
+    <div class="card-head mt"><h2>Resources for this event</h2></div>
+    {% if lines %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Resource</th><th class="num">Requested</th><th class="num">Allocated</th><th class="num">Returned</th><th class="num">Damaged</th><th class="w-30">Coverage</th></tr></thead>
+      <tbody>
+      {% for l in lines %}
+        <tr>
+          <td><a href="{{ url_for('inventory.resource_detail', item_id=l.resource_id) }}">{{ l.resource_name }}</a></td>
+          <td class="num">{{ l.requested }}</td><td class="num">{{ l.allocated }}</td>
+          <td class="num">{{ l.returned }}</td><td class="num {{ 'text-red' if l.damaged }}">{{ l.damaged }}</td>
+          <td>{{ meter(l.allocated, l.requested, 'green' if l.allocated >= l.requested else 'amber') }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('No resources requested yet.') }}{% endif %}
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head"><h2>Requests</h2></div>
+  {% if requests %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>#</th><th>Requested by</th><th>Date</th><th>Priority</th><th class="num">Lines</th><th class="num">Units</th><th>Status</th><th>Review note</th></tr></thead>
+    <tbody>
+    {% for r in requests %}
+      <tr>
+        <td><a class="strong" href="{{ url_for('requests.detail', item_id=r.request_id) }}">#{{ r.request_id }}</a></td>
+        <td>{{ r.requester }}</td><td class="nowrap">{{ r.request_date|d }}</td><td>{{ pill(r.priority) }}</td>
+        <td class="num">{{ r.line_count }}</td><td class="num">{{ r.qty }}</td><td>{{ pill(r.status) }}</td>
+        <td class="muted small">{{ r.review_note or '' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('No requests for this event yet.') }}{% endif %}
+</section>
+{% endblock %}

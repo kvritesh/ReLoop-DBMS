@@ -1,0 +1,154 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, meter, empty, post_button, csrf %}
+{% block title %}Request #{{ rq.request_id }}{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('requests.index') }}">Requests</a>{% endblock %}
+{% block heading %}Request #{{ rq.request_id }} {{ pill(rq.status) }}{% endblock %}
+{% block subheading %}<p class="sub">For <a href="{{ url_for('events.detail', item_id=rq.event_id) }}">{{ rq.title }}</a> · {{ rq.dept_code }} · {{ rq.venue_name }} · {{ rq.start_date|d }}{% if rq.end_date != rq.start_date %} – {{ rq.end_date|d }}{% endif %}</p>{% endblock %}
+{% block actions %}
+  {% if rq.status in ['PENDING', 'APPROVED'] %}
+    {{ post_button(url_for('requests.cancel', item_id=rq.request_id), 'Cancel request', 'btn btn-ghost-danger', 'Cancel this request? Reserved units will be released.') }}
+  {% endif %}
+  {% if rq.status in ['PENDING', 'REJECTED', 'CANCELLED'] %}
+    {{ post_button(url_for('requests.delete', item_id=rq.request_id), 'Delete', 'btn btn-ghost-danger', 'Delete this request and its lines permanently?') }}
+  {% endif %}
+{% endblock %}
+{% block content %}
+{% set total_req = items|sum(attribute='qty_requested') %}
+{% set total_alloc = items|sum(attribute='qty_allocated') %}
+
+<ol class="stepper">
+  {% set steps = [('PENDING', 'Submitted'), ('APPROVED', 'Approved'), ('ALLOC', 'Allocated'), ('OUT', 'Checked out'), ('FULFILLED', 'Returned')] %}
+  {% set reached = {
+    'PENDING': true,
+    'APPROVED': rq.status in ['APPROVED', 'FULFILLED'],
+    'ALLOC': total_alloc > 0,
+    'OUT': status_counts.get('CHECKED_OUT', 0) > 0 or status_counts.get('RETURNED', 0) > 0,
+    'FULFILLED': rq.status == 'FULFILLED'} %}
+  {% for key, text in steps %}<li class="{{ 'done' if reached[key] }}">{{ text }}</li>{% endfor %}
+  {% if rq.status in ['REJECTED', 'CANCELLED'] %}<li class="stopped">{{ rq.status|label }}</li>{% endif %}
+</ol>
+
+<div class="grid grid-2-1">
+  <section class="card flush">
+    <div class="card-head pad"><h2>Requested resources</h2><span class="muted small">{{ total_alloc }} of {{ total_req }} units allocated</span></div>
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Resource</th><th class="num">Requested</th><th class="num">Allocated</th><th class="num">Free in window</th><th class="w-30">Coverage</th>{% if rq.status == 'PENDING' %}<th>Edit</th>{% endif %}</tr></thead>
+      <tbody>
+      {% for it in items %}
+        <tr>
+          <td><a href="{{ url_for('inventory.resource_detail', item_id=it.resource_id) }}">{{ it.resource_name }}</a>{% if it.purpose %}<div class="muted small">{{ it.purpose }}</div>{% endif %}</td>
+          <td class="num">{{ it.qty_requested }}</td>
+          <td class="num">{{ it.qty_allocated }}</td>
+          <td class="num {{ 'text-red' if it.shortfall > it.free_in_window }}">{{ it.free_in_window }}</td>
+          <td>
+            {{ meter(it.qty_allocated, it.qty_requested, 'green' if it.shortfall == 0 else 'amber') }}
+            {% if it.shortfall > it.free_in_window and rq.status in ['PENDING', 'APPROVED'] %}<div class="small text-red">short by {{ it.shortfall - it.free_in_window }}</div>{% endif %}
+          </td>
+          {% if rq.status == 'PENDING' %}
+          <td class="nowrap">
+            <form method="post" action="{{ url_for('requests.update_item', item_id=rq.request_id, resource_id=it.resource_id) }}" class="inline-form">
+              {{ csrf() }}<input type="number" name="qty" value="{{ it.qty_requested }}" min="1" max="500" class="input-xs" aria-label="Quantity">
+              <button class="btn btn-small" name="action" value="update">Save</button>
+              <button class="btn btn-small btn-ghost-danger" name="action" value="delete">Remove</button>
+            </form>
+          </td>
+          {% endif %}
+        </tr>
+      {% else %}<tr><td colspan="6">{{ empty('No lines on this request.') }}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% if rq.status == 'PENDING' %}
+    <form method="post" action="{{ url_for('requests.add_item', item_id=rq.request_id) }}" class="add-line pad">
+      {{ csrf() }}
+      <select name="resource_id" required aria-label="Resource"><option value="">Add another resource…</option>{% for r in resources %}<option value="{{ r.resource_id }}">{{ r.resource_name }}</option>{% endfor %}</select>
+      <input type="number" name="qty" min="1" max="500" value="1" class="input-xs" aria-label="Quantity">
+      <button class="btn btn-small">Add line</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>Request</h2></div>
+      <dl class="facts">
+        <dt>Requested by</dt><dd>{{ rq.requester }}</dd>
+        <dt>Submitted</dt><dd>{{ rq.request_date|d }}</dd>
+        <dt>Priority</dt><dd>{{ pill(rq.priority) }}</dd>
+        {% if rq.reviewer %}<dt>Reviewed by</dt><dd>{{ rq.reviewer }} on {{ rq.reviewed_on|d }}</dd>{% endif %}
+        {% if rq.review_note %}<dt>Note</dt><dd>{{ rq.review_note }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    {% if rq.status == 'PENDING' %}
+    <section class="card action-card">
+      <div class="card-head"><h2>Review</h2></div>
+      <form method="post" action="{{ url_for('requests.review', item_id=rq.request_id) }}" class="stack-form">
+        {{ csrf() }}
+        <label class="field">Reviewer
+          <select name="reviewed_by" required><option value="">Choose…</option>{% for m in reviewers %}<option value="{{ m.member_id }}">{{ m.full_name }} · {{ m.role|label }}</option>{% endfor %}</select>
+        </label>
+        <label class="field">Note <input type="text" name="review_note" maxlength="255" placeholder="Optional"></label>
+        <div class="btn-row">
+          <button class="btn btn-primary" name="decision" value="APPROVED">Approve</button>
+          <button class="btn btn-ghost-danger" name="decision" value="REJECTED">Reject</button>
+        </div>
+      </form>
+    </section>
+    {% elif rq.status == 'APPROVED' %}
+    <section class="card action-card">
+      <div class="card-head"><h2>Allocate &amp; issue</h2></div>
+      <p class="small muted">Smart allocation runs the stored procedure <code>sp_auto_allocate</code>: own-department units first, then least-used, then best condition. Triggers block any double booking.</p>
+      <div class="btn-row">
+        {% if total_alloc < total_req %}{{ post_button(url_for('requests.allocate', item_id=rq.request_id), 'Auto-allocate units', 'btn btn-primary') }}{% endif %}
+        {% if status_counts.get('RESERVED') %}{{ post_button(url_for('requests.checkout_all', item_id=rq.request_id), 'Check out all reserved (' ~ status_counts.get('RESERVED') ~ ')', 'btn') }}{% endif %}
+        {% if status_counts.get('CHECKED_OUT') %}{{ post_button(url_for('requests.return_all', item_id=rq.request_id), 'Return all as GOOD (' ~ status_counts.get('CHECKED_OUT') ~ ')', 'btn', 'Mark every checked-out unit as returned in GOOD condition?') }}{% endif %}
+      </div>
+    </section>
+    {% elif rq.status == 'REJECTED' %}
+    <section class="card action-card">
+      <div class="card-head"><h2>Rejected</h2></div>
+      {{ post_button(url_for('requests.resubmit', item_id=rq.request_id), 'Resubmit for review', 'btn') }}
+    </section>
+    {% endif %}
+  </div>
+</div>
+
+<section class="card flush">
+  <div class="card-head pad"><h2>Allocated units</h2>
+    <span class="muted small">{% for s, n in status_counts.items() %}{{ n }} {{ s|label|lower }}{{ ' · ' if not loop.last }}{% endfor %}</span></div>
+  {% if allocations %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Asset tag</th><th>Resource</th><th>Owner</th><th>Status</th><th>Allocated</th><th>Checked out</th><th>Returned</th><th>Action</th></tr></thead>
+    <tbody>
+    {% for a in allocations %}
+      <tr class="{{ 'row-muted' if a.status == 'CANCELLED' }}">
+        <td><a class="mono strong" href="{{ url_for('inventory.unit_detail', item_id=a.unit_id) }}">{{ a.asset_tag }}</a></td>
+        <td>{{ a.resource_name }}</td><td>{{ a.owner_dept }}{% if a.owner_dept != rq.dept_code %} <span class="tag">borrowed</span>{% endif %}</td>
+        <td>{{ pill(a.status) }}{% if a.return_condition %} {{ pill(a.return_condition) }}{% endif %}</td>
+        <td class="nowrap small">{{ a.allocated_on|dt }}</td><td class="nowrap small">{{ a.checked_out_on|dt }}</td><td class="nowrap small">{{ a.returned_on|dt }}{% if a.return_notes %}<div class="muted">{{ a.return_notes }}</div>{% endif %}</td>
+        <td class="nowrap">
+          {% if a.status == 'RESERVED' %}
+            {{ post_button(url_for('requests.allocation_action', alloc_id=a.allocation_id, action='checkout'), 'Check out', 'btn btn-small') }}
+            {{ post_button(url_for('requests.allocation_action', alloc_id=a.allocation_id, action='cancel'), 'Release', 'btn btn-small btn-ghost') }}
+          {% elif a.status == 'CHECKED_OUT' %}
+            <form method="post" action="{{ url_for('requests.allocation_action', alloc_id=a.allocation_id, action='return') }}" class="inline-form">
+              {{ csrf() }}
+              <select name="return_condition" class="input-xs" aria-label="Condition on return" required>
+                <option value="GOOD">Good</option><option value="FAIR">Fair</option><option value="NEW">New</option><option value="DAMAGED">Damaged</option>
+              </select>
+              <input type="text" name="return_notes" placeholder="Notes" class="input-sm" maxlength="255" aria-label="Return notes">
+              <button class="btn btn-small">Return</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('No units allocated yet.' ~ (' Approve the request, then run auto-allocation.' if rq.status == 'PENDING' else '')) }}{% endif %}
+</section>
+{% endblock %}

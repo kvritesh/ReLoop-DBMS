@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block title %}SQL Lab{% endblock %}
+{% block heading %}SQL Lab{% endblock %}
+{% block subheading %}<p class="sub">{{ total }} demonstration queries from <code>database/demo_queries.sql</code>: joins, aggregates, nested queries, views and routines. You can also type your own read-only query.</p>{% endblock %}
+{% block content %}
+<div class="lab">
+  <aside class="lab-list card">
+    {% for g, items in groups.items() %}
+      <div class="lab-group">{{ g }}</div>
+      {% for q in items %}
+        <a href="{{ url_for('sqllab.index', q=q.id) }}" class="{{ 'active' if selected and selected.id == q.id }}{{ ' dml' if not q.runnable }}">{{ q.title }}</a>
+      {% endfor %}
+    {% endfor %}
+  </aside>
+  <div class="lab-main">
+    <section class="card">
+      {% if selected %}<h2 class="lab-title">{{ selected.title }}</h2>{% if selected.notes %}<p class="muted">{{ selected.notes }}</p>{% endif %}{% endif %}
+      <form method="post" action="{{ url_for('sqllab.index') }}">
+        {{ csrf() }}
+        <textarea name="sql" class="sql-input" rows="{{ [sql.count('\n') + 2, 6]|max }}" spellcheck="false" aria-label="SQL query" placeholder="SELECT * FROM v_unit_status WHERE live_status = 'AVAILABLE' LIMIT 10">{{ sql }}</textarea>
+        <div class="btn-row"><button class="btn btn-primary">Run query</button><span class="hint">Runs inside START TRANSACTION READ ONLY · max 500 rows</span></div>
+      </form>
+    </section>
+    {% if error %}<div class="flash flash-error">{{ error }}</div>{% endif %}
+    {% if result %}
+    <section class="card flush">
+      <div class="card-head pad"><h2>Result</h2><span class="muted small">{{ result.rows|length }} row(s){{ ' (truncated)' if result.truncated }}</span></div>
+      {% if result.rows %}
+      <div class="table-wrap tall">
+      <table class="table data">
+        <thead><tr>{% for c in result.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for r in result.rows %}<tr>{% for c in result.columns %}<td class="{{ 'num' if r[c] is number }}">{{ r[c]|cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+      </div>
+      {% else %}<div class="empty">Query returned no rows.</div>{% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

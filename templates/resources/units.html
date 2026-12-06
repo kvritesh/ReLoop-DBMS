@@ -1,0 +1,47 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, empty %}
+{% block title %}Physical units{% endblock %}
+{% block heading %}Physical units{% endblock %}
+{% block subheading %}<p class="sub">Every tagged item in the shared pool. Status is derived live (never stored) by view <code>v_unit_status</code>.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('directory.create', name='units') }}">Add unit</a>{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a href="{{ url_for('inventory.units', q=filters.q, owner=filters.owner, category=filters.category) }}" class="{{ 'active' if not filters.status }}">All <span>{{ counts.values()|sum }}</span></a>
+  {% for s in ['AVAILABLE','RESERVED','CHECKED_OUT','IN_MAINTENANCE','DAMAGED','RETIRED'] %}
+    {% if counts.get(s) %}<a href="{{ url_for('inventory.units', status=s, q=filters.q, owner=filters.owner, category=filters.category) }}" class="{{ 'active' if filters.status == s }}">{{ s|label }} <span>{{ counts.get(s, 0) }}</span></a>{% endif %}
+  {% endfor %}
+</div>
+<form class="filters" method="get">
+  <input type="hidden" name="status" value="{{ filters.status }}">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Asset tag or resource" aria-label="Search">
+  <select name="category" aria-label="Category"><option value="">All categories</option>
+    {% for c in cats %}<option {{ 'selected' if filters.category == c.category_name }}>{{ c.category_name }}</option>{% endfor %}
+  </select>
+  <select name="owner" aria-label="Owner"><option value="">All owners</option>
+    {% for d in depts %}<option {{ 'selected' if filters.owner == d.dept_code }}>{{ d.dept_code }}</option>{% endfor %}
+  </select>
+  <button class="btn">Filter</button>
+  {% if filters.q or filters.owner or filters.category %}<a class="link" href="{{ url_for('inventory.units', status=filters.status) }}">Clear</a>{% endif %}
+</form>
+<section class="card flush">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Asset tag</th><th>Resource</th><th>Category</th><th>Owner</th><th>Condition</th><th>Live status</th><th class="num">Times used</th><th>Last returned</th></tr></thead>
+    <tbody>
+    {% for u in rows %}
+      <tr>
+        <td><a class="mono strong" href="{{ url_for('inventory.unit_detail', item_id=u.unit_id) }}">{{ u.asset_tag }}</a></td>
+        <td><a href="{{ url_for('inventory.resource_detail', item_id=u.resource_id) }}">{{ u.resource_name }}</a></td>
+        <td class="small">{{ u.category_name }}</td><td>{{ u.owner_dept }}</td>
+        <td>{{ pill(u.condition_state) }}</td><td>{{ pill(u.live_status) }}</td>
+        <td class="num">{{ u.times_used }}</td><td class="nowrap">{{ u.last_returned_on|d if u.last_returned_on else '-' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <p class="table-foot">{{ rows|length }} unit(s)</p>
+  {% else %}{{ empty('No units match these filters.') }}{% endif %}
+</section>
+{% endblock %}

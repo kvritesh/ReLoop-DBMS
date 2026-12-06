@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block title %}{{ 'Edit' if item_id else 'New' }} {{ entity.label|lower }}{% endblock %}
+{% block crumbs %}
+  {% if entity.list_endpoint %}<a class="crumb" href="{{ url_for(entity.list_endpoint) }}">{{ entity.plural }}</a>
+  {% else %}<a class="crumb" href="{{ url_for('directory.listing', name=name) }}">{{ entity.plural }}</a>{% endif %}
+{% endblock %}
+{% block heading %}{{ 'Edit' if item_id else 'New' }} {{ entity.label|lower }}{% endblock %}
+{% block content %}
+<form method="post" class="card form-card" novalidate>
+  {{ csrf() }}
+  <div class="form-grid">
+  {% for f in entity.fields %}
+    {% set v = values.get(f.name, '') %}
+    {% if f.kind == 'checkbox' %}
+      <label class="field checkbox"><input type="checkbox" name="{{ f.name }}" value="1" {{ 'checked' if v in [1, '1', True, 'on'] }}> {{ f.label }}</label>
+    {% else %}
+    <label class="field {{ 'span-2' if f.kind == 'textarea' }}">{{ f.label }}{% if f.required %} <span class="req" aria-hidden="true">*</span>{% endif %}
+      {% if f.kind == 'select' %}
+        <select name="{{ f.name }}" {{ 'required' if f.required }}>
+          <option value="">Choose…</option>
+          {% for val, text in f.choices() %}<option value="{{ val }}" {{ 'selected' if v|string == val|string }}>{{ text }}</option>{% endfor %}
+        </select>
+      {% elif f.kind == 'textarea' %}
+        <textarea name="{{ f.name }}" rows="3" {% for k, a in f.attrs.items() %}{{ k }}="{{ a }}" {% endfor %}>{{ v }}</textarea>
+      {% else %}
+        <input type="{{ f.kind }}" name="{{ f.name }}" value="{{ v }}" {{ 'required' if f.required }} {% for k, a in f.attrs.items() %}{{ k }}="{{ a }}" {% endfor %}>
+      {% endif %}
+      {% if f.help %}<span class="hint">{{ f.help }}</span>{% endif %}
+    </label>
+    {% endif %}
+  {% endfor %}
+  </div>
+  <p class="hint">Browser checks are switched off on purpose: every value is validated by the server and then by MySQL's NOT NULL, UNIQUE, CHECK and FOREIGN KEY constraints, whose messages are shown above.</p>
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{ request.referrer or url_for('dashboard.index') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{ 'Save changes' if item_id else 'Create ' ~ entity.label|lower }}</button>
+  </div>
+</form>
+{% endblock %}

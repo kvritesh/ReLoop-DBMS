@@ -1,0 +1,73 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, empty, post_button %}
+{% block title %}Circulation desk{% endblock %}
+{% block heading %}Circulation desk{% endblock %}
+{% block subheading %}<p class="sub">Store-room view: what to hand out next, what is out right now, and what is overdue.</p>{% endblock %}
+{% block content %}
+<div class="grid grid-2">
+  <section class="card flush">
+    <div class="card-head pad"><h2>Reserved, awaiting pick-up</h2><span class="muted small">{{ pickups|sum(attribute='units') }} units</span></div>
+    {% if pickups %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Event</th><th>Starts</th><th class="num">Units</th><th></th></tr></thead>
+      <tbody>{% for p in pickups %}
+        <tr><td><a class="strong" href="{{ url_for('requests.detail', item_id=p.request_id) }}">{{ p.title }}</a><div class="muted small">{{ p.dept_code }} · {{ p.organizer }}</div></td>
+          <td class="nowrap">{{ p.start_date|d }}<div class="small {{ 'text-amber' if p.days_to_go <= 3 else 'muted' }}">{% if p.days_to_go > 0 %}in {{ p.days_to_go }} day{{ 's' if p.days_to_go != 1 }}{% elif p.days_to_go == 0 %}today{% else %}started{% endif %}</div></td>
+          <td class="num">{{ p.units }}</td>
+          <td class="nowrap">{{ post_button(url_for('requests.checkout_all', item_id=p.request_id), 'Check out all', 'btn btn-small') }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('Nothing is waiting to be picked up.') }}{% endif %}
+  </section>
+
+  <section class="card flush">
+    <div class="card-head pad"><h2>Out at events</h2><span class="muted small">{{ out_now|sum(attribute='units') }} units</span></div>
+    {% if out_now %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Event</th><th>Ends</th><th class="num">Units</th><th></th></tr></thead>
+      <tbody>{% for o in out_now %}
+        <tr class="{{ 'row-alert' if o.is_overdue }}"><td><a class="strong" href="{{ url_for('requests.detail', item_id=o.request_id) }}">{{ o.title }}</a><div class="muted small">{{ o.dept_code }} · {{ o.organizer }}{% if o.phone %} · {{ o.phone }}{% endif %}</div></td>
+          <td class="nowrap">{{ o.end_date|d }}{% if o.is_overdue %}<div class="small text-red">{{ o.days_late }} days overdue</div>{% endif %}</td>
+          <td class="num">{{ o.units }}</td>
+          <td class="nowrap"><a class="btn btn-small" href="{{ url_for('requests.detail', item_id=o.request_id) }}">Record returns</a></td></tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('Nothing is checked out.') }}{% endif %}
+  </section>
+</div>
+
+<div class="grid grid-2">
+  <section class="card flush">
+    <div class="card-head pad"><h2 class="text-red">Overdue units</h2><span class="muted small">event ended, unit not back</span></div>
+    {% if overdue_units %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Unit</th><th>Event</th><th class="num">Days late</th><th class="num">Value at risk</th></tr></thead>
+      <tbody>{% for u in overdue_units %}
+        <tr><td><a class="mono strong" href="{{ url_for('inventory.unit_detail', item_id=u.unit_id) }}">{{ u.asset_tag }}</a><div class="muted small">{{ u.resource_name }}</div></td>
+          <td><a href="{{ url_for('requests.detail', item_id=u.request_id) }}">{{ u.title }}</a></td>
+          <td class="num text-red">{{ u.days_late }}</td><td class="num">{{ u.unit_value|inr }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('No overdue units.') }}{% endif %}
+  </section>
+  <section class="card flush">
+    <div class="card-head pad"><h2>Latest returns</h2></div>
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Unit</th><th>From</th><th>Condition</th><th>When</th></tr></thead>
+      <tbody>{% for r in recent_returns %}
+        <tr><td><a class="mono" href="{{ url_for('inventory.unit_detail', item_id=r.unit_id) }}">{{ r.asset_tag }}</a><div class="muted small">{{ r.resource_name }}</div></td>
+          <td class="small">{{ r.title }}</td><td>{{ pill(r.return_condition) }}{% if r.return_notes %}<div class="small muted">{{ r.return_notes }}</div>{% endif %}</td>
+          <td class="nowrap small">{{ r.returned_on|dt }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

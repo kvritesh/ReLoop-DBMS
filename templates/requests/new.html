@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import csrf %}
+{% block title %}New request{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('requests.index') }}">Requests</a>{% endblock %}
+{% block heading %}New resource request{% endblock %}
+{% block subheading %}<p class="sub">Pick an event to see how many units of each resource are free for its dates (stored function <code>fn_available_units</code>).</p>{% endblock %}
+{% block content %}
+<form method="post" class="card form-card" id="request-form" data-availability-url="{{ url_for('requests.availability', event_id=0) }}">
+  {{ csrf() }}
+  <div class="form-grid">
+    <label class="field span-2">Event
+      <select name="event_id" id="event-select" required>
+        <option value="">Choose an upcoming event…</option>
+        {% for e in events %}
+          <option value="{{ e.event_id }}" data-organizer="{{ e.organizer_id }}" {{ 'selected' if form.get('event_id')|string == e.event_id|string }}>{{ e.title }} · {{ e.start_date|d }}{% if e.end_date != e.start_date %} – {{ e.end_date|d }}{% endif %}</option>
+        {% endfor %}
+      </select>
+      <span class="hint" id="window-hint">Availability is calculated for the event's date window.</span>
+    </label>
+    <label class="field">Requested by
+      <select name="requested_by" id="requester-select" required>
+        <option value="">Choose…</option>
+        {% for m in members %}<option value="{{ m.member_id }}" {{ 'selected' if form.get('requested_by')|string == m.member_id|string }}>{{ m.full_name }} ({{ m.dept_code }})</option>{% endfor %}
+      </select>
+    </label>
+    <label class="field">Priority
+      <select name="priority">
+        {% for p in ['NORMAL', 'HIGH', 'LOW'] %}<option {{ 'selected' if form.get('priority') == p }}>{{ p }}</option>{% endfor %}
+      </select>
+    </label>
+  </div>
+
+  <h2 class="section-title">Resources</h2>
+  <div class="table-wrap">
+  <table class="table lines-table">
+    <thead><tr><th>Resource</th><th class="w-qty">Quantity</th><th class="w-free">Free for these dates</th><th></th></tr></thead>
+    <tbody id="lines">
+      {% set chosen = form.getlist('resource_id') if form.getlist else [] %}
+      {% set qtys = form.getlist('qty') if form.getlist else [] %}
+      {% for i in range([chosen|length, 1]|max) %}
+      <tr class="line">
+        <td><select name="resource_id" class="res-select" aria-label="Resource">
+          <option value="">Choose resource…</option>
+          {% for c, group in resources|groupby('category_name') %}
+            <optgroup label="{{ c }}">{% for r in group %}<option value="{{ r.resource_id }}" data-pool="{{ r.pool }}" {{ 'selected' if chosen[i] is defined and chosen[i] == r.resource_id|string }}>{{ r.resource_name }}</option>{% endfor %}</optgroup>
+          {% endfor %}
+        </select></td>
+        <td><input type="number" name="qty" min="1" max="500" value="{{ qtys[i] if qtys[i] is defined else 1 }}" aria-label="Quantity"></td>
+        <td class="free-cell muted">-</td>
+        <td><button type="button" class="btn btn-small btn-ghost" data-remove-line>Remove</button></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <button type="button" class="btn btn-small" id="add-line">+ Add resource</button>
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{ url_for('requests.index') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">Submit request</button>
+  </div>
+</form>
+{% endblock %}

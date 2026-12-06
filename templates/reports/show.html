@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import empty, meter %}
+{% block title %}{{ rep.title }}{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('reports.index') }}">Reports</a>{% endblock %}
+{% block heading %}{{ rep.title }}{% endblock %}
+{% block subheading %}<p class="sub">{{ rep.question }}</p>{% endblock %}
+{% block content %}
+<div class="report-nav">
+  {% for r in reports %}<a href="{{ url_for('reports.show', slug=r.slug) }}" class="{{ 'active' if r.slug == rep.slug }}">R{{ loop.index }} {{ r.title }}</a>{% endfor %}
+</div>
+{% if params %}
+<form class="filters" method="get">
+  {% for k, v in params.items() %}
+    <label class="inline-label">{{ k|label }}
+      <input type="{{ 'date' if k.startswith('date_') else 'number' }}" name="{{ k }}" value="{{ v }}" {{ 'min=1' if k == 'days' }}>
+    </label>
+  {% endfor %}
+  <button class="btn">Run</button>
+</form>
+{% endif %}
+
+{% if bar and rows %}
+<section class="card">
+  <div class="card-head"><h2>{{ bar.value|label }}</h2><span class="muted small">{{ rows|length }} row(s)</span></div>
+  <div class="hbars">
+    {% for r in rows[:14] if not (r[bar.label]|string).startswith('ALL ') %}
+      <div class="hbar">
+        <span class="hbar-label" title="{{ r[bar.label] }}">{{ r[bar.label] }}</span>
+        {{ meter(r[bar.value]|float, bar.max) }}
+        <span class="hbar-val">{% if bar.unit == '₹' %}{{ r[bar.value]|inr }}{% else %}{{ r[bar.value]|cell }}{{ bar.unit }}{% endif %}</span>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<section class="card flush">
+  <div class="card-head pad"><h2>Result</h2><span class="muted small">Concepts: {{ rep.concepts }}</span></div>
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table data">
+    <thead><tr>{% for c in columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for r in rows %}<tr class="{{ 'row-total' if (r[columns[0]]|string).startswith('ALL ') }}">{% for c in columns %}<td class="{{ 'num' if r[c] is number }}">{{ r[c]|cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('The query returned no rows - which is good news for this report.') }}{% endif %}
+</section>
+<section class="card">
+  <div class="card-head"><h2>SQL</h2></div>
+  <pre class="sql">{{ sql }}</pre>
+</section>
+{% endblock %}

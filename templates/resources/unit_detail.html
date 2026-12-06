@@ -1,0 +1,64 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, empty, post_button %}
+{% block title %}{{ u.asset_tag }}{% endblock %}
+{% block crumbs %}<a class="crumb" href="{{ url_for('inventory.units') }}">Physical units</a>{% endblock %}
+{% block heading %}<span class="mono">{{ u.asset_tag }}</span> {{ pill(u.live_status) }}{% endblock %}
+{% block subheading %}<p class="sub"><a href="{{ url_for('inventory.resource_detail', item_id=u.resource_id) }}">{{ u.resource_name }}</a> · {{ u.category_name }} · contributed by {{ x.dept_name }}</p>{% endblock %}
+{% block actions %}
+  {% if u.live_status not in ['RETIRED', 'IN_MAINTENANCE'] %}<a class="btn" href="{{ url_for('circulation.maintenance', unit=u.unit_id) }}#new-ticket">Report issue</a>{% endif %}
+  <a class="btn" href="{{ url_for('directory.edit', name='units', item_id=u.unit_id) }}">Edit</a>
+  {{ post_button(url_for('directory.delete', name='units', item_id=u.unit_id), 'Delete', 'btn btn-ghost-danger',
+      'Delete this unit? Units with circulation history are protected by a FOREIGN KEY - retire them instead.') }}
+{% endblock %}
+{% block content %}
+<div class="grid grid-1-2">
+  <section class="card">
+    <div class="card-head"><h2>Unit</h2></div>
+    <dl class="facts">
+      <dt>Condition</dt><dd>{{ pill(u.condition_state) }}</dd>
+      <dt>Live status</dt><dd>{{ pill(u.live_status) }}</dd>
+      <dt>Times used</dt><dd>{{ u.times_used }}</dd>
+      <dt>Acquired</dt><dd>{{ u.acquired_on|d }}</dd>
+      <dt>Stored at</dt><dd>{{ u.storage_location }}</dd>
+      <dt>Replacement value</dt><dd>{{ x.unit_value|inr }}</dd>
+      <dt>Value created</dt><dd>{{ (u.times_used * x.single_use_cost)|inr }} spend avoided{% if x.waste_per_use_kg > 0 %}, {{ (u.times_used * x.waste_per_use_kg)|num(1) }} kg waste avoided{% endif %}</dd>
+      {% if x.notes %}<dt>Notes</dt><dd>{{ x.notes }}</dd>{% endif %}
+    </dl>
+    <div class="card-head mt"><h2>Audit trail</h2><span class="muted small">activity_log</span></div>
+    <ul class="timeline">
+      {% for l in log %}<li><span class="t-time">{{ l.logged_at|dt }}</span><span class="t-action">{{ l.action|label }}</span><span class="t-detail">{{ l.details }}</span></li>
+      {% else %}<li class="muted">No logged activity since triggers were installed.</li>{% endfor %}
+    </ul>
+  </section>
+  <div class="stack">
+    <section class="card flush">
+      <div class="card-head pad"><h2>Circulation history</h2><span class="muted small">{{ history|length }} allocation(s)</span></div>
+      {% if history %}
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>Event</th><th>Borrower</th><th>Dates</th><th>Status</th><th>Returned as</th><th>Notes</th></tr></thead>
+        <tbody>
+        {% for h in history %}
+          <tr><td><a href="{{ url_for('events.detail', item_id=h.event_id) }}">{{ h.title }}</a><div class="muted small"><a href="{{ url_for('requests.detail', item_id=h.request_id) }}">request #{{ h.request_id }}</a></div></td>
+            <td>{{ h.borrower }}</td><td class="nowrap">{{ h.start_date|d }}</td><td>{{ pill(h.status) }}</td>
+            <td>{{ pill(h.return_condition) if h.return_condition else '-' }}</td><td class="small muted">{{ h.return_notes or '' }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% else %}{{ empty('This unit has never been allocated.') }}{% endif %}
+    </section>
+    <section class="card flush">
+      <div class="card-head pad"><h2>Maintenance</h2></div>
+      {% if tickets %}
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th>#</th><th>Issue</th><th>Reported</th><th>Status</th><th class="num">Cost</th><th>Resolved</th></tr></thead>
+        <tbody>{% for t in tickets %}<tr><td>{{ t.maintenance_id }}</td><td>{{ t.issue }}</td><td class="nowrap">{{ t.reported_on|d }}</td><td>{{ pill(t.status) }}</td><td class="num">{{ t.repair_cost|inr }}</td><td class="nowrap">{{ t.resolved_on|d }}</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+      {% else %}{{ empty('No maintenance tickets.') }}{% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}

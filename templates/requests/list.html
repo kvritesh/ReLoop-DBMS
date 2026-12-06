@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, meter, empty %}
+{% block title %}Requests{% endblock %}
+{% block heading %}Resource requests{% endblock %}
+{% block subheading %}<p class="sub">Organisers ask the pool for resources; coordinators review; the store allocates, issues and receives returns.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('requests.create') }}">New request</a>{% endblock %}
+{% block content %}
+<div class="tabs">
+  <a href="{{ url_for('requests.index') }}" class="{{ 'active' if not status }}">All <span>{{ counts.values()|sum }}</span></a>
+  {% for s in statuses %}<a href="{{ url_for('requests.index', status=s) }}" class="{{ 'active' if status == s }}">{{ s|label }} <span>{{ counts.get(s, 0) }}</span></a>{% endfor %}
+</div>
+<section class="card flush">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>#</th><th>Event</th><th>Requested by</th><th>Submitted</th><th>Priority</th><th class="num">Lines</th><th class="w-30">Allocated / requested</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td><a class="strong" href="{{ url_for('requests.detail', item_id=r.request_id) }}">#{{ r.request_id }}</a></td>
+        <td><a href="{{ url_for('events.detail', item_id=r.event_id) }}">{{ r.title }}</a><div class="muted small">{{ r.dept_code }} · {{ r.start_date|d }}</div></td>
+        <td>{{ r.requester }}</td><td class="nowrap">{{ r.request_date|d }}</td><td>{{ pill(r.priority) }}</td>
+        <td class="num">{{ r.line_count }}</td>
+        <td><span class="fulfil">{{ meter(r.allocated, r.qty, 'green' if r.allocated >= r.qty else 'amber') }}<span class="fulfil-num">{{ r.allocated }}/{{ r.qty }}</span></span></td>
+        <td>{{ pill(r.status) }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('No requests in this state.') }}{% endif %}
+</section>
+{% endblock %}

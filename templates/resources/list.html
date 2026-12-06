@@ -1,0 +1,49 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import empty %}
+{% block title %}Resources{% endblock %}
+{% block heading %}Resource catalogue{% endblock %}
+{% block subheading %}<p class="sub">{{ totals.units|num }} units across {{ rows|length }} resource types · pool value {{ totals.value|inr }} · {{ totals.reuses|num }} reuses so far. From view <code>v_resource_inventory</code>.</p>{% endblock %}
+{% block actions %}
+  <a class="btn" href="{{ url_for('directory.create', name='units') }}">Add unit</a>
+  <a class="btn btn-primary" href="{{ url_for('directory.create', name='resources') }}">New resource type</a>
+{% endblock %}
+{% block content %}
+<form class="filters" method="get">
+  <input type="search" name="q" value="{{ filters.q }}" placeholder="Search name or SKU" aria-label="Search">
+  <select name="category" aria-label="Category"><option value="">All categories</option>
+    {% for c in cats %}<option value="{{ c.category_id }}" {{ 'selected' if filters.category == c.category_id|string }}>{{ c.category_name }}</option>{% endfor %}
+  </select>
+  <button class="btn">Filter</button>
+  {% if filters.q or filters.category %}<a class="link" href="{{ url_for('inventory.resources') }}">Clear</a>{% endif %}
+</form>
+<section class="card flush">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th>Resource</th><th>Category</th><th class="w-availability">Availability now</th><th class="num">Units</th><th class="num">Reuses</th><th class="num">Spend avoided</th><th class="num">Waste avoided</th><th class="num">Unit value</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set t = r.total_units or 1 %}
+      <tr>
+        <td><a class="strong" href="{{ url_for('inventory.resource_detail', item_id=r.resource_id) }}">{{ r.resource_name }}</a><div class="muted small mono">{{ r.sku }}</div></td>
+        <td>{{ r.category_name }}</td>
+        <td>
+          <div class="stack-bar slim" title="{{ r.available_units }} available, {{ r.reserved_units }} reserved, {{ r.checked_out_units }} out, {{ r.maintenance_units }} in repair, {{ r.retired_units }} retired">
+            <span class="seg seg-green" style="flex: {{ r.available_units }}"></span><span class="seg seg-blue" style="flex: {{ r.reserved_units }}"></span><span class="seg seg-amber" style="flex: {{ r.checked_out_units }}"></span><span class="seg seg-red" style="flex: {{ r.maintenance_units }}"></span><span class="seg seg-gray" style="flex: {{ r.retired_units }}"></span>
+          </div>
+          <div class="small muted">{{ r.available_units }} free · {{ r.reserved_units }} reserved · {{ r.checked_out_units }} out{% if r.maintenance_units %} · <span class="text-red">{{ r.maintenance_units }} repair</span>{% endif %}</div>
+        </td>
+        <td class="num">{{ r.total_units }}</td>
+        <td class="num">{{ r.total_reuses|num }}</td>
+        <td class="num">{{ r.cost_avoided|inr }}</td>
+        <td class="num">{{ r.waste_avoided_kg|num(1) }} kg</td>
+        <td class="num">{{ r.unit_value|inr }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('No resources found.') }}{% endif %}
+</section>
+<p class="legend-inline"><span class="dot dot-green"></span>available <span class="dot dot-blue"></span>reserved <span class="dot dot-amber"></span>checked out <span class="dot dot-red"></span>maintenance <span class="dot dot-gray"></span>retired</p>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, empty, csrf %}
+{% block title %}Maintenance{% endblock %}
+{% block heading %}Maintenance{% endblock %}
+{% block subheading %}<p class="sub">Tickets open automatically when a unit is returned damaged. Resolving a ticket restores the unit; writing it off retires it (triggers).</p>{% endblock %}
+{% block content %}
+<section class="kpis kpis-4">
+  <div class="kpi"><span class="kpi-label">Open tickets</span><span class="kpi-value">{{ counts.get('OPEN', 0) + counts.get('IN_PROGRESS', 0) }}</span><span class="kpi-foot">{{ counts.get('IN_PROGRESS', 0) }} in progress</span></div>
+  <div class="kpi"><span class="kpi-label">Total repair spend</span><span class="kpi-value">{{ stats.spent|inr }}</span><span class="kpi-foot">across {{ stats.tickets }} tickets</span></div>
+  <div class="kpi"><span class="kpi-label">Average fix time</span><span class="kpi-value">{{ stats.avg_days or '-' }}<small> days</small></span><span class="kpi-foot">resolved tickets</span></div>
+  <div class="kpi"><span class="kpi-label">Costliest repair</span><span class="kpi-value">{{ stats.max_cost|inr }}</span><span class="kpi-foot">{{ counts.get('WRITTEN_OFF', 0) }} unit(s) written off</span></div>
+</section>
+<div class="tabs">
+  <a href="{{ url_for('circulation.maintenance', status='active') }}" class="{{ 'active' if status == 'active' }}">Active <span>{{ counts.get('OPEN', 0) + counts.get('IN_PROGRESS', 0) }}</span></a>
+  {% for s in statuses %}<a href="{{ url_for('circulation.maintenance', status=s) }}" class="{{ 'active' if status == s }}">{{ s|label }} <span>{{ counts.get(s, 0) }}</span></a>{% endfor %}
+  <a href="{{ url_for('circulation.maintenance', status='all') }}" class="{{ 'active' if status == 'all' }}">All</a>
+</div>
+<div class="grid grid-2-1">
+  <section class="card flush">
+    {% if rows %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>#</th><th>Unit</th><th>Issue</th><th>Reported</th><th class="num">Days</th><th>Status</th><th>Update</th></tr></thead>
+      <tbody>{% for t in rows %}
+        <tr>
+          <td>{{ t.maintenance_id }}</td>
+          <td><a class="mono strong" href="{{ url_for('inventory.unit_detail', item_id=t.unit_id) }}">{{ t.asset_tag }}</a><div class="muted small">{{ t.resource_name }}</div></td>
+          <td>{{ t.issue }}{% if t.event_title %}<div class="muted small">after {{ t.event_title }}</div>{% endif %}</td>
+          <td class="nowrap">{{ t.reported_on|d }}</td>
+          <td class="num">{{ t.days_open }}</td>
+          <td>{{ pill(t.status) }}{% if t.repair_cost %}<div class="small muted">{{ t.repair_cost|inr }}</div>{% endif %}</td>
+          <td class="nowrap">
+            {% if t.status in ['OPEN', 'IN_PROGRESS'] %}
+            <form method="post" action="{{ url_for('circulation.maintenance_update', ticket_id=t.maintenance_id) }}" class="inline-form">
+              {{ csrf() }}
+              <select name="status" class="input-xs" aria-label="Status">{% for s in statuses %}<option value="{{ s }}" {{ 'selected' if s == t.status }}>{{ s|label }}</option>{% endfor %}</select>
+              <input type="number" name="repair_cost" value="{{ t.repair_cost }}" min="0" step="0.01" class="input-xs" aria-label="Repair cost">
+              <button class="btn btn-small" name="action" value="save">Save</button>
+              {% if t.status == 'OPEN' and not t.allocation_id %}<button class="btn btn-small btn-ghost-danger" name="action" value="delete" data-confirm-click="Delete this ticket?">Delete</button>{% endif %}
+            </form>
+            {% else %}<span class="muted small">closed {{ t.resolved_on|d }}</span>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('No tickets in this state.') }}{% endif %}
+  </section>
+  <section class="card" id="new-ticket">
+    <div class="card-head"><h2>Report an issue</h2></div>
+    <form method="post" action="{{ url_for('circulation.maintenance_new') }}" class="stack-form">
+      {{ csrf() }}
+      <label class="field">Unit
+        <select name="unit_id" required><option value="">Choose unit…</option>{% for u in units %}<option value="{{ u.unit_id }}" {{ 'selected' if preselect == u.unit_id }}>{{ u.asset_tag }} · {{ u.resource_name }}</option>{% endfor %}</select>
+      </label>
+      <label class="field">Issue <textarea name="issue" rows="3" maxlength="255" required placeholder="What is wrong?"></textarea></label>
+      <button class="btn btn-primary">Open ticket</button>
+      <p class="hint">While a ticket is open the unit cannot be allocated: the view, stored function and trigger all check for open tickets.</p>
+    </form>
+  </section>
+</div>
+{% endblock %}

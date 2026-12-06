@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import empty, post_button, sql_block %}
+{% block title %}{{ entity.plural }}{% endblock %}
+{% block heading %}Directory{% endblock %}
+{% block subheading %}<p class="sub">Master data that events, requests and units refer to through foreign keys.</p>{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('directory.create', name=name) }}">New {{ entity.label|lower }}</a>{% endblock %}
+{% block content %}
+<div class="tabs">
+  {% for t in tabs %}<a href="{{ url_for('directory.listing', name=t) }}" class="{{ 'active' if t == name }}">{{ t|label }}</a>{% endfor %}
+</div>
+<section class="card flush">
+  {% if rows %}
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr>{% for col, head in entity.columns %}<th>{{ head }}</th>{% endfor %}<th class="w-actions"></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        {% for col, head in entity.columns %}<td class="{{ 'num' if r[col] is number }}">{{ r[col] if r[col] is not none else '' }}</td>{% endfor %}
+        <td class="nowrap">
+          <a class="btn btn-small" href="{{ url_for('directory.edit', name=name, item_id=r.id) }}">Edit</a>
+          {{ post_button(url_for('directory.delete', name=name, item_id=r.id), 'Delete', 'btn btn-small btn-ghost-danger', 'Delete this ' ~ entity.label|lower ~ '? Records that others still reference are protected by FOREIGN KEY constraints.') }}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}{{ empty('Nothing here yet.') }}{% endif %}
+</section>
+{{ sql_block(sql) }}
+{% endblock %}

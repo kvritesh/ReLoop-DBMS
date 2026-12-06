@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}Reports{% endblock %}
+{% block heading %}Reports{% endblock %}
+{% block subheading %}<p class="sub">Each report answers one operational question with a single SQL statement. The SQL is shown under every result.</p>{% endblock %}
+{% block content %}
+<div class="report-grid">
+  {% for r in reports %}
+    <a class="report-card" href="{{ url_for('reports.show', slug=r.slug) }}">
+      <span class="report-num">R{{ loop.index }}</span>
+      <h2>{{ r.title }}</h2>
+      <p>{{ r.question }}</p>
+      <span class="concepts">{{ r.concepts }}</span>
+    </a>
+  {% endfor %}
+</div>
+{% endblock %}

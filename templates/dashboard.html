@@ -1,0 +1,147 @@
+{% extends 'base.html' %}
+{% from '_macros.html' import pill, meter, fulfil, empty %}
+{% block title %}Dashboard{% endblock %}
+{% block heading %}Circulation overview{% endblock %}
+{% block subheading %}<p class="sub">Shared event resources across {{ kpi.units_in_pool|num }} tagged units. Every figure below is computed live from MySQL views.</p>{% endblock %}
+{% block actions %}
+  <a class="btn" href="{{ url_for('directory.create', name='events') }}">New event</a>
+  <a class="btn btn-primary" href="{{ url_for('requests.create') }}">New request</a>
+{% endblock %}
+{% block content %}
+<section class="kpis">
+  <div class="kpi">
+    <span class="kpi-label">Available now</span>
+    <span class="kpi-value">{{ kpi.available_now|num }}<small> / {{ kpi.units_in_pool|num }}</small></span>
+    <span class="kpi-foot">pool value {{ kpi.pool_value|inr }}</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Out at events</span>
+    <span class="kpi-value">{{ kpi.out_now|num }}</span>
+    <span class="kpi-foot {{ 'text-red' if kpi.overdue }}">{{ kpi.overdue }} overdue</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Reuses recorded</span>
+    <span class="kpi-value">{{ kpi.total_reuses|num }}</span>
+    <span class="kpi-foot">each one a purchase or rental avoided</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Spend avoided</span>
+    <span class="kpi-value">{{ kpi.cost_avoided|inr }}</span>
+    <span class="kpi-foot">vs renting / buying disposables</span>
+  </div>
+  <div class="kpi kpi-accent">
+    <span class="kpi-label">Waste avoided</span>
+    <span class="kpi-value">{{ kpi.waste_avoided|num(1) }}<small> kg</small></span>
+    <span class="kpi-foot">flex, PET, paper and cut flowers</span>
+  </div>
+  <div class="kpi">
+    <span class="kpi-label">Needs action</span>
+    <span class="kpi-value">{{ kpi.pending_requests }}<small> requests</small></span>
+    <span class="kpi-foot">{{ kpi.open_maintenance }} units in repair</span>
+  </div>
+</section>
+
+<div class="grid grid-2-1">
+  <section class="card">
+    <div class="card-head">
+      <h2>Upcoming events</h2>
+      <a href="{{ url_for('events.index') }}" class="link">All events</a>
+    </div>
+    {% if upcoming %}
+    <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th>Event</th><th>Dates</th><th>Host</th><th>Status</th><th class="w-fulfil">Demand covered</th></tr></thead>
+      <tbody>
+      {% for e in upcoming %}
+        <tr>
+          <td><a href="{{ url_for('events.detail', item_id=e.event_id) }}" class="strong">{{ e.title }}</a><div class="muted small">{{ e.venue_name }}</div></td>
+          <td class="nowrap">{{ e.start_date|d }}{% if e.end_date != e.start_date %}<div class="muted small">to {{ e.end_date|d }}</div>{% endif %}</td>
+          <td>{{ e.dept_code }}</td>
+          <td>{{ pill(e.status) }}</td>
+          <td>{{ fulfil(e.fulfilment_pct) }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}{{ empty('No upcoming events.') }}{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Pool status</h2><a href="{{ url_for('inventory.units') }}" class="link">Units</a></div>
+    {% set total = status_mix|sum(attribute='n') %}
+    <div class="stack-bar" role="img" aria-label="Unit status breakdown">
+      {% for s in status_mix %}<span class="seg seg-{{ s.live_status|tone }}" style="flex: {{ s.n }}" title="{{ s.live_status|label }}: {{ s.n }}"></span>{% endfor %}
+    </div>
+    <ul class="legend">
+      {% for s in status_mix %}
+        <li><a href="{{ url_for('inventory.units', status=s.live_status) }}"><span class="dot dot-{{ s.live_status|tone }}"></span>{{ s.live_status|label }}</a><strong>{{ s.n }}</strong><span class="muted">{{ (s.n / total * 100)|round|int }}%</span></li>
+      {% endfor %}
+    </ul>
+  </section>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Needs attention</h2></div>
+    {% if overdue %}
+      <h3 class="mini-head text-red">Overdue returns</h3>
+      <ul class="list">
+      {% for o in overdue %}
+        <li><a href="{{ url_for('requests.detail', item_id=o.request_id) }}" class="strong">{{ o.units }} unit(s) · {{ o.title }}</a>
+          <span class="muted">{{ o.days_late }} days late · {{ o.organizer }}{% if o.phone %} · {{ o.phone }}{% endif %}</span></li>
+      {% endfor %}
+      </ul>
+    {% endif %}
+    <h3 class="mini-head">Predicted shortages</h3>
+    {% if shortages %}
+      <ul class="list">
+      {% for s in shortages %}
+        <li><a href="{{ url_for('requests.detail', item_id=s.request_id) }}" class="strong">{{ s.resource_name }} · {{ s.title }}</a>
+          <span class="muted">needs {{ s.qty_requested - s.qty_allocated }} more, only {{ s.free_in_window }} free for {{ s.start_date|d }}</span></li>
+      {% endfor %}
+      </ul>
+      <a class="link small" href="{{ url_for('reports.show', slug='shortages') }}">Full shortage forecast</a>
+    {% else %}{{ empty('No shortages predicted for open requests.') }}{% endif %}
+  </section>
+
+  <section class="card">
+    <div class="card-head"><h2>Reuses per month</h2><a href="{{ url_for('reports.show', slug='impact') }}" class="link">Impact report</a></div>
+    {% if trend %}
+    <div class="columns-chart">
+      {% for t in trend %}
+        <div class="col" title="{{ t.month_label }}: {{ t.reuses }} reuses, {{ t.waste_kg }} kg waste avoided, {{ t.cost_avoided|inr }} saved">
+          <span class="col-val">{{ t.reuses }}</span>
+          <span class="col-bar" style="height: {{ (t.reuses / max_trend * 100)|round(1) }}%"></span>
+          <span class="col-label">{{ t.month_label[:3] }}</span>
+        </div>
+      {% endfor %}
+    </div>
+    {% else %}{{ empty('No returns recorded yet.') }}{% endif %}
+  </section>
+</div>
+
+<div class="grid grid-2">
+  <section class="card">
+    <div class="card-head"><h2>Spend avoided by category</h2></div>
+    <table class="table compact">
+      {% for c in top_impact %}
+      <tr>
+        <td class="w-40">{{ c.category_name }}</td>
+        <td>{{ meter(c.cost, max_cost) }}</td>
+        <td class="num nowrap">{{ c.cost|inr }}</td>
+        <td class="num muted nowrap">{{ c.reuses|num }} uses</td>
+      </tr>
+      {% endfor %}
+    </table>
+  </section>
+  <section class="card">
+    <div class="card-head"><h2>Recent activity</h2><span class="muted small">written by triggers</span></div>
+    <ul class="timeline">
+      {% for a in activity %}
+        <li><span class="t-time">{{ a.logged_at|dt }}</span><span class="t-action">{{ a.action|label }}</span><span class="t-detail">{{ a.details }}</span></li>
+      {% else %}<li class="muted">No activity yet.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

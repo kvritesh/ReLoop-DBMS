@@ -1,0 +1,40 @@
+{% extends 'base.html' %}
+{% block title %}Schema{% endblock %}
+{% block heading %}Database schema{% endblock %}
+{% block subheading %}<p class="sub">Read live from MySQL's <code>information_schema</code>: {{ tables|length }} tables, {{ fks|length }} foreign keys, {{ checks|length }} CHECK constraints, {{ views|length }} views, {{ triggers|length }} triggers, {{ routines|length }} stored routines.</p>{% endblock %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>ER diagram</h2><a class="link small" href="{{ url_for('static', filename='img/er_diagram.svg') }}" target="_blank" rel="noopener">Open full size</a></div>
+  <div class="er-wrap"><img src="{{ url_for('static', filename='img/er_diagram.svg') }}" alt="Entity relationship diagram of the ReLoop database" loading="lazy"></div>
+</section>
+<div class="grid grid-3">
+  <section class="card"><div class="card-head"><h2>Views</h2></div><ul class="plain">{% for v in views %}<li class="mono">{{ v.name }}</li>{% endfor %}</ul></section>
+  <section class="card"><div class="card-head"><h2>Triggers</h2></div><ul class="plain">{% for t in triggers %}<li><span class="mono">{{ t.name }}</span> <span class="muted small">{{ t.timing }} {{ t.event }} on {{ t.tbl }}</span></li>{% endfor %}</ul></section>
+  <section class="card"><div class="card-head"><h2>Stored routines</h2></div><ul class="plain">{% for r in routines %}<li><span class="mono">{{ r.name }}</span> <span class="muted small">{{ r.type|lower }}</span></li>{% endfor %}</ul></section>
+</div>
+<div class="schema-grid">
+  {% for t in tables %}
+  <section class="card flush schema-table" id="t-{{ t.name }}">
+    <div class="card-head pad"><h2 class="mono">{{ t.name }}</h2><span class="muted small">{{ counts[t.name]|num }} rows</span></div>
+    <table class="table compact">
+      <tbody>
+      {% for c in by_table[t.name] %}
+        <tr>
+          <td class="mono">{% if c.colkey == 'PRI' %}<span class="key key-pk" title="Primary key">PK</span>{% elif c.colkey == 'MUL' %}<span class="key key-fk" title="Indexed / foreign key">FK</span>{% elif c.colkey == 'UNI' %}<span class="key key-uq" title="Unique">UQ</span>{% endif %}{{ c.col }}</td>
+          <td class="mono small muted">{{ c.type }}{{ ' NOT NULL' if c.nullable == 'NO' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% set tfks = fks|selectattr('tbl', 'equalto', t.name)|list %}
+    {% set tchecks = checks|selectattr('tbl', 'equalto', t.name)|list %}
+    {% if tfks or tchecks %}
+    <div class="constraints">
+      {% for f in tfks %}<div><span class="key key-fk">FK</span><span class="mono small">{{ f.cols }} → {{ f.ref_table }}({{ f.ref_cols }})</span> <span class="muted small">on delete {{ f.delete_rule|lower }}</span></div>{% endfor %}
+      {% for c in tchecks %}<div title="{{ c.clause }}"><span class="key key-ck">CK</span><span class="mono small">{{ c.name }}</span></div>{% endfor %}
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
