@@ -187,3 +187,36 @@ def test_manual_maintenance_ticket(client):
     resp = post(client, "/maintenance/new", {"unit_id": "2", "issue": "Wobbly leg"})
     assert "Maintenance ticket" in resp.get_data(as_text=True)
     assert "Wobbly leg" in client.get("/maintenance").get_data(as_text=True)
+
+
+def test_theme_toggle_and_brand_in_every_page(client):
+    for path in ["/", "/events/", "/requests/19", "/circulation", "/maintenance", "/resources", "/units",
+                 "/reports/", "/reports/impact", "/sql-lab/", "/schema", "/manage/events/new"]:
+        html = client.get(path).get_data(as_text=True)
+        assert 'data-theme-toggle' in html and 'aria-label="Switch theme"' in html, path
+        assert 'localStorage.getItem("reloop-theme")' in html and "prefers-color-scheme: light" in html, path
+        assert "img/brand/reloop-icon.svg" in html and "apple-touch-icon" in html and "manifest.webmanifest" in html
+        assert "data:image/svg+xml" not in html            # old inline favicon is gone
+        assert 'id="confirm-dialog"' in html
+
+
+def test_brand_assets_are_served(client):
+    ico = client.get("/favicon.ico")
+    assert ico.status_code == 200 and ico.data[:4] == b"\x00\x00\x01\x00"
+    for path in ["/static/img/brand/reloop-icon.svg", "/static/img/brand/apple-touch-icon.png",
+                 "/static/img/brand/icon-192.png", "/static/img/brand/icon-512.png",
+                 "/static/img/brand/icon-maskable-512.png", "/static/img/brand/favicon-32.png",
+                 "/static/img/brand/reloop-wordmark.svg", "/static/img/brand/reloop-wordmark-dark.svg"]:
+        assert client.get(path).status_code == 200, path
+    man = client.get("/static/manifest.webmanifest")
+    assert man.status_code == 200 and "manifest+json" in man.content_type
+    data = man.get_json(force=True)
+    assert data["short_name"] == "ReLoop" and any(i.get("purpose") == "maskable" for i in data["icons"])
+
+
+def test_schema_page_has_light_and_dark_er_diagrams(client):
+    html = client.get("/schema").get_data(as_text=True)
+    assert "er_diagram.svg" in html and "er_diagram_dark.svg" in html
+    for path in ["/static/img/er_diagram.svg", "/static/img/er_diagram_dark.svg"]:
+        svg = client.get(path).get_data(as_text=True)
+        assert "damage_reports" in svg and "13 entities" in svg and "{{" not in svg

@@ -52,7 +52,7 @@ Authentication is out of scope (see §11). The acting person is selected in each
 Browser (HTML/CSS, small JS)  ──HTTP──▶  Flask blueprints (reloop/routes/*)
                                              │  parameterised SQL (PyMySQL)
                                              ▼
-                                MySQL 8: 12 tables · 5 views · 11 triggers
+                                MySQL 8: 13 tables · 5 views · 16 triggers
                                          1 function · 1 stored procedure
 ```
 
@@ -71,9 +71,9 @@ The full design is in **[DATABASE_DESIGN.md](DATABASE_DESIGN.md)**. A summary fo
 
 ![ER diagram](er_diagram.svg)
 
-12 entities and 16 relationships. Two many-to-many relationships are resolved by associative tables:
-*request ↔ resource* by `request_items` (a weak entity with composite PK), and *request line ↔ physical
-unit* by `allocations`.
+13 entities and 17 relationships. Two many-to-many relationships are resolved by associative tables:
+*request ↔ resource* by `request_items` (a weak entity with composite PK), and *request ↔ physical
+unit* by `allocations`. The optional one-to-one *damaged return ↔ repair ticket* is stored in `damage_reports`.
 
 ### 6.2 Relational schema (keys only)
 
@@ -88,11 +88,12 @@ unit* by `allocations`.
 | resource_units | unit_id | resource_id, owner_dept_id → departments |
 | requests | request_id | event_id, requested_by → members, reviewed_by → members |
 | request_items | (request_id, resource_id) | request_id, resource_id |
-| allocations | allocation_id | (request_id, resource_id) → request_items, unit_id |
-| maintenance | maintenance_id | unit_id, allocation_id |
+| allocations | allocation_id | request_id → requests, unit_id → resource_units |
+| maintenance | maintenance_id | unit_id |
+| damage_reports | allocation_id (and UNIQUE maintenance_id) | allocation_id, maintenance_id |
 | activity_log | log_id | – (audit table) |
 
-Constraints: 12 PRIMARY KEY, 16 FOREIGN KEY, 10 UNIQUE, 19 CHECK, NOT NULL on 69 columns and DEFAULT on 22.
+Constraints: 13 PRIMARY KEY, 17 FOREIGN KEY, 11 UNIQUE, 19 CHECK, NOT NULL on 70 columns and DEFAULT on 22.
 
 ### 6.3 Normalization
 
@@ -100,9 +101,12 @@ Constraints: 12 PRIMARY KEY, 16 FOREIGN KEY, 10 UNIQUE, 19 CHECK, NOT NULL on 69
   per resource and one `allocations` row per physical unit. All values are atomic and every table has a PK.
 * **2NF:** In `request_items (request_id, resource_id)`, `qty_requested` depends on the whole key, while
   resource and request attributes live in their own tables, so there are no partial dependencies.
-* **3NF:** Department, venue and category names are stored once. Derived facts such as a unit's live
-  status and the savings totals are computed in views, never stored. There are two deliberate,
-  trigger-guarded exceptions (`allocations.resource_id`, `maintenance.unit_id`), explained in the design document.
+* **3NF / BCNF:** every determinant in every table is a candidate key. A formal audit (full proof in
+  [NORMALIZATION.md](NORMALIZATION.md)) removed two genuine transitive dependencies from the first design:
+  `allocations.resource_id` (`unit_id → resource_id`) and `maintenance.allocation_id` (`allocation_id → unit_id`,
+  now the separate relation `damage_reports`). It also added counterexample rows proving two suspected
+  dependencies false. The live database was converted in place by a lossless migration, verified to be
+  identical to a fresh build. Live status and totals are computed in views, never stored.
 
 ## 7. Implementation
 
@@ -141,6 +145,19 @@ validate the state transition, stamp `returned_on`, copy the condition to the un
 if the unit is DAMAGED, mark the request FULFILLED once nothing is outstanding, and write the audit log.
 Cancelling an event cascades through requests to reservations in the same way.
 
+### 7.4 User interface and brand
+
+* **Dark and light themes** share one layout and are built from CSS design tokens. Dark is a deep
+  charcoal palette with an emerald accent. A sun/moon switch at the top of the sidebar is always visible:
+  it stays in the top bar on phones, never inside the menu. It switches every page instantly, remembers the
+  choice in `localStorage`, and on a first visit follows the operating-system theme. Charts, tables, inputs,
+  native dropdowns (`color-scheme`), notifications, a themed confirmation dialog and a dark ER diagram are
+  all covered.
+* **Brand:** the *loop-box* logo is an isometric equipment crate whose outline is one continuous loop ending
+  in an arrow, standing for resources that keep circulating. It is produced as SVG from one geometry
+  (`scripts/make_brand_assets.py`) and used for the sidebar, the SVG favicon, `favicon.ico` (16/32/48), the
+  Apple touch icon and the web-app manifest icons.
+
 ## 8. Reports
 
 | # | Report | Question answered | SQL concepts |
@@ -160,14 +177,14 @@ It also has 6 DML examples.
 
 ## 9. Testing
 
-The suite has 71 automated tests (pytest) and runs against a real MySQL database, `reloop_test`, rebuilt
-from the SQL files, so constraints, triggers and procedures are exercised for real. All 71 pass.
+The suite has 82 automated tests (pytest) and runs against a real MySQL database, `reloop_test`, rebuilt
+from the SQL files, so constraints, triggers and procedures are exercised for real. All 82 pass.
 See [TEST_RESULTS.md](TEST_RESULTS.md).
 
-* **Database tests (24):** object counts; 9 constraint violations (CHECK, UNIQUE, FK, NOT NULL, FK RESTRICT);
+* **Database tests (32):** object counts; 3NF regression guards (removed columns, candidate keys, counterexample FDs); 9 constraint violations (CHECK, UNIQUE, FK, NOT NULL, FK RESTRICT); double booking (checked-out and overlapping); quantity limit; requested type; frozen lines; immutable history; damage-report integrity;
   defaults; view consistency; the function; the procedure; double-booking rejection; damaged return → maintenance
   → resolution; automatic FULFILLED; invalid state transitions; event-cancellation cascade.
-* **Application tests (47):** every page and report renders; all demo queries run; SQL Lab refuses writes;
+* **Application tests (50):** every page and report renders; theme toggle, logo, favicon, touch icon and manifest on every page; all demo queries run; SQL Lab refuses writes;
   CSRF is enforced; CRUD cycles; constraint messages appear in forms; the complete circulation workflow end to end.
 
 ## 10. Results
@@ -198,6 +215,7 @@ accountability and sustainability.
 
 | | |
 |---|---|
-| ![Dashboard](screenshots/01_dashboard.png) | ![Request](screenshots/08_request_checked_out.png) |
+| ![Dashboard (dark)](screenshots/01_dashboard.png) | ![Dashboard (light)](screenshots/light_01_dashboard.png) |
+| ![Request](screenshots/08_request_checked_out.png) | ![Brand](screenshots/23_brand.png) |
 | ![Resources](screenshots/04_resources.png) | ![Circulation](screenshots/10_circulation_desk.png) |
 | ![Report](screenshots/14_report_sharing.png) | ![SQL Lab](screenshots/16_sql_lab.png) |

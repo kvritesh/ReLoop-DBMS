@@ -24,7 +24,10 @@ report = (DOCS / "PROJECT_REPORT.md").read_text(encoding="utf-8")
 design = (DOCS / "DATABASE_DESIGN.md").read_text(encoding="utf-8").replace("# ReLoop – Database Design", "# Appendix A – Database Design", 1)
 design = design.replace("![ER diagram](er_diagram.svg)", "")
 md = markdown.Markdown(extensions=["tables", "fenced_code"])
-body = md.convert(report) + '<div class="page-break"></div>' + markdown.markdown(design, extensions=["tables", "fenced_code"])
+norm = (DOCS / "NORMALIZATION.md").read_text(encoding="utf-8").replace(
+    "# ReLoop – Normalization Analysis", "# Appendix B – Normalization Analysis", 1)
+body = (md.convert(report) + '<div class="page-break"></div>' + markdown.markdown(design, extensions=["tables", "fenced_code"])
+        + '<div class="page-break"></div>' + markdown.markdown(norm, extensions=["tables", "fenced_code"]))
 html = f"<!doctype html><html><head><meta charset='utf-8'><title>ReLoop Project Report</title><style>{CSS}</style></head><body>{body}</body></html>"
 (DOCS / "report_print.html").write_text(html, encoding="utf-8")
 print("wrote docs/report_print.html")

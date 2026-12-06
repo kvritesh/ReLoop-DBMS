@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import mimetypes
 import os
 import secrets
 from decimal import Decimal
@@ -37,6 +38,12 @@ def create_app(overrides: dict | None = None) -> Flask:
     for bp in (dashboard.bp, events.bp, inventory.bp, requests_bp.bp, circulation.bp, directory.bp,
                reports.bp, sqllab.bp):
         app.register_blueprint(bp)
+
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+    @app.route("/favicon.ico")
+    def favicon():
+        return app.send_static_file("img/brand/favicon.ico")
 
     _register_security(app)
     _register_filters(app)

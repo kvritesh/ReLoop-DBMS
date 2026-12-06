@@ -118,6 +118,8 @@ LEFT JOIN (SELECT rq.event_id,
 
 -- ---------------------------------------------------------------------
 -- V4. v_request_fulfilment: requested vs allocated, per request line.
+--     An allocation counts towards a line when its unit is of that line's
+--     resource type (resource read through resource_units - not stored twice).
 -- ---------------------------------------------------------------------
 CREATE OR REPLACE VIEW v_request_fulfilment AS
 SELECT  ri.request_id,
@@ -131,9 +133,10 @@ SELECT  ri.request_id,
 FROM request_items ri
 JOIN requests  rq ON rq.request_id = ri.request_id
 JOIN resources r  ON r.resource_id = ri.resource_id
-LEFT JOIN allocations a
-       ON a.request_id = ri.request_id
-      AND a.resource_id = ri.resource_id
+LEFT JOIN (allocations a
+           JOIN resource_units ua ON ua.unit_id = a.unit_id)
+       ON a.request_id   = ri.request_id
+      AND ua.resource_id = ri.resource_id
       AND a.status IN ('RESERVED','CHECKED_OUT','RETURNED')
 GROUP BY ri.request_id, rq.event_id, rq.status, ri.resource_id, r.resource_name, ri.qty_requested;
 
@@ -157,5 +160,6 @@ FROM departments d
 LEFT JOIN events      e  ON e.dept_id     = d.dept_id
 LEFT JOIN requests    rq ON rq.event_id   = e.event_id
 LEFT JOIN allocations a  ON a.request_id  = rq.request_id AND a.status = 'RETURNED'
-LEFT JOIN resources   r  ON r.resource_id = a.resource_id
+LEFT JOIN resource_units ua ON ua.unit_id  = a.unit_id
+LEFT JOIN resources   r  ON r.resource_id = ua.resource_id
 GROUP BY d.dept_id, d.dept_code, d.dept_name;

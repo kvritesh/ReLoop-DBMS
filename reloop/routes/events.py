@@ -55,12 +55,15 @@ def detail(item_id):
         SELECT r.resource_name, r.resource_id,
                SUM(ri.qty_requested)                                          AS requested,
                (SELECT COUNT(*) FROM allocations a JOIN requests q2 ON q2.request_id = a.request_id
-                 WHERE q2.event_id = %s AND a.resource_id = r.resource_id
+                  JOIN resource_units ua ON ua.unit_id = a.unit_id
+                 WHERE q2.event_id = %s AND ua.resource_id = r.resource_id
                    AND a.status IN ('RESERVED','CHECKED_OUT','RETURNED'))     AS allocated,
                (SELECT COUNT(*) FROM allocations a JOIN requests q2 ON q2.request_id = a.request_id
-                 WHERE q2.event_id = %s AND a.resource_id = r.resource_id AND a.status = 'RETURNED') AS returned,
+                  JOIN resource_units ua ON ua.unit_id = a.unit_id
+                 WHERE q2.event_id = %s AND ua.resource_id = r.resource_id AND a.status = 'RETURNED') AS returned,
                (SELECT COUNT(*) FROM allocations a JOIN requests q2 ON q2.request_id = a.request_id
-                 WHERE q2.event_id = %s AND a.resource_id = r.resource_id
+                  JOIN resource_units ua ON ua.unit_id = a.unit_id
+                 WHERE q2.event_id = %s AND ua.resource_id = r.resource_id
                    AND a.return_condition = 'DAMAGED')                         AS damaged
           FROM requests rq
           JOIN request_items ri ON ri.request_id = rq.request_id
@@ -74,8 +77,8 @@ def detail(item_id):
                                 SUM(u.owner_dept_id <> e.dept_id) AS borrowed_units
                            FROM allocations a JOIN requests rq ON rq.request_id = a.request_id
                            JOIN events e ON e.event_id = rq.event_id
-                           JOIN resources r ON r.resource_id = a.resource_id
                            JOIN resource_units u ON u.unit_id = a.unit_id
+                           JOIN resources r ON r.resource_id = u.resource_id
                           WHERE rq.event_id = %s AND a.status IN ('RETURNED','CHECKED_OUT')""",
                        (item_id,), one=True)
     return render_template("events/detail.html", e=event, info=info, requests=requests, lines=lines, impact=impact)

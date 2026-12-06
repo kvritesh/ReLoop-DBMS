@@ -37,8 +37,9 @@ def resource_detail(item_id):
     units = db.query("SELECT * FROM v_unit_status WHERE resource_id = %s ORDER BY asset_tag", (item_id,))
     demand = db.query("""
         SELECT e.event_id, e.title, e.start_date, e.end_date, rq.request_id, rq.status, ri.qty_requested,
-               (SELECT COUNT(*) FROM allocations a WHERE a.request_id = rq.request_id
-                  AND a.resource_id = ri.resource_id AND a.status IN ('RESERVED','CHECKED_OUT')) AS allocated,
+               (SELECT COUNT(*) FROM allocations a JOIN resource_units ua ON ua.unit_id = a.unit_id
+                 WHERE a.request_id = rq.request_id AND ua.resource_id = ri.resource_id
+                   AND a.status IN ('RESERVED','CHECKED_OUT')) AS allocated,
                fn_available_units(ri.resource_id, e.start_date, e.end_date)                  AS free_in_window
           FROM request_items ri JOIN requests rq ON rq.request_id = ri.request_id
           JOIN events e ON e.event_id = rq.event_id

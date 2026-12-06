@@ -46,8 +46,9 @@ END$$
 --       2. wear-levelling - least-used units first (spreads wear evenly)
 --       3. condition    - NEW, then GOOD, then FAIR
 --     A single INSERT ... SELECT with the ROW_NUMBER() window function picks
---     the top-N units per resource. Trigger T1 re-validates every row, so a
---     double booking is impossible even under concurrent calls.
+--     the top-N units per resource. Only (request_id, unit_id) is stored: the
+--     resource type is a property of the unit. Trigger T1 re-validates every
+--     row (type requested, quantity not exceeded, no double booking).
 -- ---------------------------------------------------------------------
 CREATE PROCEDURE sp_auto_allocate(IN p_request_id INT UNSIGNED, OUT p_allocated INT)
 BEGIN
@@ -77,16 +78,18 @@ BEGIN
      WHERE ri.request_id = p_request_id
        FOR UPDATE;
 
-    INSERT INTO allocations (request_id, resource_id, unit_id, status)
-    SELECT ranked.request_id, ranked.resource_id, ranked.unit_id, 'RESERVED'
+    INSERT INTO allocations (request_id, unit_id, status)
+    SELECT ranked.request_id, ranked.unit_id, 'RESERVED'
       FROM (
             SELECT ri.request_id,
                    ri.resource_id,
                    u.unit_id,
                    CAST(ri.qty_requested AS SIGNED)
-                     - (SELECT COUNT(*) FROM allocations a2
+                     - (SELECT COUNT(*)
+                          FROM allocations a2
+                          JOIN resource_units u2 ON u2.unit_id = a2.unit_id
                          WHERE a2.request_id  = ri.request_id
-                           AND a2.resource_id = ri.resource_id
+                           AND u2.resource_id = ri.resource_id
                            AND a2.status IN ('RESERVED','CHECKED_OUT','RETURNED')) AS still_needed,
                    ROW_NUMBER() OVER (
                        PARTITION BY ri.resource_id

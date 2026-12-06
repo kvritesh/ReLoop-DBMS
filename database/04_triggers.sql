@@ -4,12 +4,19 @@
 --  Historical seed data is bulk-loaded BEFORE these triggers are created;
 --  from then on every live change made by the app passes through them.
 --  Error code SQLSTATE '45000' = user-defined business-rule violation.
+--
+--  Note on normalization: no trigger here exists to keep redundant copies of
+--  data in sync - the schema stores every fact once (docs/NORMALIZATION.md).
+--  Triggers enforce cross-table BUSINESS RULES (e.g. "a request may not get
+--  more units than it asked for"), which no normal form can express.
 -- =====================================================================
 
 DROP TRIGGER IF EXISTS trg_allocations_before_insert;
 DROP TRIGGER IF EXISTS trg_allocations_after_insert;
 DROP TRIGGER IF EXISTS trg_allocations_before_update;
 DROP TRIGGER IF EXISTS trg_allocations_after_update;
+DROP TRIGGER IF EXISTS trg_damage_reports_before_insert;
+DROP TRIGGER IF EXISTS trg_damage_reports_before_update;
 DROP TRIGGER IF EXISTS trg_maintenance_before_insert;
 DROP TRIGGER IF EXISTS trg_maintenance_after_insert;
 DROP TRIGGER IF EXISTS trg_maintenance_before_update;
@@ -17,14 +24,19 @@ DROP TRIGGER IF EXISTS trg_maintenance_after_update;
 DROP TRIGGER IF EXISTS trg_requests_before_update;
 DROP TRIGGER IF EXISTS trg_requests_after_update;
 DROP TRIGGER IF EXISTS trg_events_after_update;
+DROP TRIGGER IF EXISTS trg_request_items_before_insert;
+DROP TRIGGER IF EXISTS trg_request_items_before_update;
+DROP TRIGGER IF EXISTS trg_request_items_before_delete;
+DROP TRIGGER IF EXISTS trg_resource_units_before_update;
 
 DELIMITER $$
 
 -- ---------------------------------------------------------------------
 -- T1. Validate every new allocation:
---     * unit must belong to the requested resource type
---     * unit must not be damaged, retired or under maintenance
 --     * request must be APPROVED and the allocation must start as RESERVED
+--     * the unit must be of a resource type the request actually asked for,
+--       and the request may not receive more units of it than requested
+--     * unit must not be damaged, retired or under maintenance
 --     * NO DOUBLE BOOKING: unit may not be reserved for another event whose
 --       dates overlap, and may not be promised while it is physically
 --       checked out (not yet returned) to anyone
@@ -39,14 +51,43 @@ BEGIN
     DECLARE v_req_status    VARCHAR(10);
     DECLARE v_start         DATE;
     DECLARE v_end           DATE;
+    DECLARE v_qty           INT;
+    DECLARE v_taken         INT;
     DECLARE v_msg           VARCHAR(255);
 
-    SELECT resource_id, condition_state, asset_tag
-      INTO v_unit_resource, v_condition, v_tag
-      FROM resource_units WHERE unit_id = NEW.unit_id;
+    SET v_unit_resource = (SELECT resource_id     FROM resource_units WHERE unit_id = NEW.unit_id);
+    SET v_condition     = (SELECT condition_state FROM resource_units WHERE unit_id = NEW.unit_id);
+    SET v_tag           = (SELECT asset_tag       FROM resource_units WHERE unit_id = NEW.unit_id);
+    SET v_req_status    = (SELECT status FROM requests WHERE request_id = NEW.request_id);
+    SET v_start = (SELECT e.start_date FROM requests rq JOIN events e ON e.event_id = rq.event_id
+                    WHERE rq.request_id = NEW.request_id);
+    SET v_end   = (SELECT e.end_date   FROM requests rq JOIN events e ON e.event_id = rq.event_id
+                    WHERE rq.request_id = NEW.request_id);
 
-    IF v_unit_resource <> NEW.resource_id THEN
-        SET v_msg = CONCAT('Unit ', v_tag, ' does not belong to the requested resource type');
+    IF v_req_status <> 'APPROVED' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only APPROVED requests can receive allocations';
+    END IF;
+
+    IF NEW.status <> 'RESERVED' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A new allocation must start in RESERVED state';
+    END IF;
+
+    SET v_qty = (SELECT qty_requested FROM request_items
+                  WHERE request_id = NEW.request_id AND resource_id = v_unit_resource);
+    IF v_unit_resource IS NOT NULL AND v_qty IS NULL THEN
+        SET v_msg = CONCAT('Unit ', v_tag, ' is not of a resource type requested by request #', NEW.request_id);
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
+    END IF;
+
+    SET v_taken = (SELECT COUNT(*)
+                     FROM allocations a
+                     JOIN resource_units u2 ON u2.unit_id = a.unit_id
+                    WHERE a.request_id   = NEW.request_id
+                      AND u2.resource_id = v_unit_resource
+                      AND a.status IN ('RESERVED','CHECKED_OUT','RETURNED'));
+    IF v_taken >= v_qty THEN
+        SET v_msg = CONCAT('Request #', NEW.request_id, ' already has all ', v_qty,
+                           ' unit(s) it asked for of this resource');
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
     END IF;
 
@@ -59,19 +100,6 @@ BEGIN
                 WHERE unit_id = NEW.unit_id AND status IN ('OPEN','IN_PROGRESS')) THEN
         SET v_msg = CONCAT('Unit ', v_tag, ' is under maintenance');
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = v_msg;
-    END IF;
-
-    SELECT rq.status, e.start_date, e.end_date
-      INTO v_req_status, v_start, v_end
-      FROM requests rq JOIN events e ON e.event_id = rq.event_id
-     WHERE rq.request_id = NEW.request_id;
-
-    IF v_req_status <> 'APPROVED' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Only APPROVED requests can receive allocations';
-    END IF;
-
-    IF NEW.status <> 'RESERVED' THEN
-        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A new allocation must start in RESERVED state';
     END IF;
 
     IF EXISTS (SELECT 1
@@ -103,12 +131,18 @@ END$$
 -- ---------------------------------------------------------------------
 -- T3. Enforce the allocation state machine and stamp timestamps.
 --     RESERVED -> CHECKED_OUT | CANCELLED,   CHECKED_OUT -> RETURNED
+--     An allocation can never be moved to another unit or request.
 -- ---------------------------------------------------------------------
 CREATE TRIGGER trg_allocations_before_update
 BEFORE UPDATE ON allocations
 FOR EACH ROW
 BEGIN
     DECLARE v_msg VARCHAR(255);
+
+    IF NEW.unit_id <> OLD.unit_id OR NEW.request_id <> OLD.request_id THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'An allocation cannot be moved to another unit or request - cancel it and allocate again';
+    END IF;
 
     IF NEW.status <> OLD.status THEN
         IF NOT ((OLD.status = 'RESERVED'    AND NEW.status IN ('CHECKED_OUT','CANCELLED'))
@@ -144,8 +178,8 @@ END$$
 -- ---------------------------------------------------------------------
 -- T4. React to allocation changes:
 --     * RETURNED -> copy the inspected condition to the unit; if DAMAGED,
---       automatically open a maintenance ticket; close the request
---       (FULFILLED) once nothing is outstanding.
+--       open a maintenance ticket and record the link in damage_reports;
+--       close the request (FULFILLED) once nothing is outstanding.
 -- ---------------------------------------------------------------------
 CREATE TRIGGER trg_allocations_after_update
 AFTER UPDATE ON allocations
@@ -154,7 +188,7 @@ BEGIN
     DECLARE v_tag VARCHAR(20);
 
     IF NEW.status <> OLD.status THEN
-        SELECT asset_tag INTO v_tag FROM resource_units WHERE unit_id = NEW.unit_id;
+        SET v_tag = (SELECT asset_tag FROM resource_units WHERE unit_id = NEW.unit_id);
 
         IF NEW.status = 'CHECKED_OUT' THEN
             INSERT INTO activity_log (entity_type, entity_id, action, details)
@@ -171,10 +205,12 @@ BEGIN
                     CONCAT(v_tag, ' returned in ', NEW.return_condition, ' condition'));
 
             IF NEW.return_condition = 'DAMAGED' THEN
-                INSERT INTO maintenance (unit_id, allocation_id, issue, reported_on)
-                VALUES (NEW.unit_id, NEW.allocation_id,
+                INSERT INTO maintenance (unit_id, issue, reported_on)
+                VALUES (NEW.unit_id,
                         CONCAT('Returned damaged', IFNULL(CONCAT(': ', NEW.return_notes), '')),
                         CURRENT_DATE);
+                INSERT INTO damage_reports (allocation_id, maintenance_id)
+                VALUES (NEW.allocation_id, LAST_INSERT_ID());
             END IF;
 
             IF NOT EXISTS (SELECT 1 FROM allocations
@@ -192,20 +228,40 @@ BEGIN
     END IF;
 END$$
 
--- T5a. A ticket linked to an allocation must be for that allocation's unit
---      (maintenance.unit_id is kept for manual tickets that have no allocation).
-CREATE TRIGGER trg_maintenance_before_insert
-BEFORE INSERT ON maintenance
+-- ---------------------------------------------------------------------
+-- T5. A damage report links a return that was inspected as DAMAGED to a
+--     ticket for that same unit. Links are immutable (T6).
+-- ---------------------------------------------------------------------
+CREATE TRIGGER trg_damage_reports_before_insert
+BEFORE INSERT ON damage_reports
 FOR EACH ROW
 BEGIN
-    IF NEW.allocation_id IS NOT NULL AND NEW.unit_id <>
-       (SELECT unit_id FROM allocations WHERE allocation_id = NEW.allocation_id) THEN
+    DECLARE v_alloc_unit INT UNSIGNED;
+    DECLARE v_maint_unit INT UNSIGNED;
+    DECLARE v_condition  VARCHAR(10);
+
+    SET v_alloc_unit = (SELECT unit_id          FROM allocations WHERE allocation_id  = NEW.allocation_id);
+    SET v_condition  = (SELECT return_condition FROM allocations WHERE allocation_id  = NEW.allocation_id);
+    SET v_maint_unit = (SELECT unit_id          FROM maintenance WHERE maintenance_id = NEW.maintenance_id);
+
+    IF v_alloc_unit IS NOT NULL AND COALESCE(v_condition, '') <> 'DAMAGED' THEN
         SIGNAL SQLSTATE '45000'
-            SET MESSAGE_TEXT = 'Maintenance unit does not match the unit of the linked allocation';
+            SET MESSAGE_TEXT = 'Only a return inspected as DAMAGED can raise a damage report';
+    END IF;
+    IF v_alloc_unit <> v_maint_unit THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'The maintenance ticket must be for the unit that was returned damaged';
     END IF;
 END$$
 
--- T5. Audit new maintenance tickets.
+CREATE TRIGGER trg_damage_reports_before_update
+BEFORE UPDATE ON damage_reports
+FOR EACH ROW
+BEGIN
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Damage reports are a permanent record and cannot be changed';
+END$$
+
+-- T7. Audit new maintenance tickets.
 CREATE TRIGGER trg_maintenance_after_insert
 AFTER INSERT ON maintenance
 FOR EACH ROW
@@ -216,11 +272,17 @@ BEGIN
       FROM resource_units u WHERE u.unit_id = NEW.unit_id;
 END$$
 
--- T6. Closed tickets cannot be reopened; closing stamps the date.
+-- T8. Closed tickets cannot be reopened; closing stamps the date; a ticket
+--     raised by a damaged return stays on that unit.
 CREATE TRIGGER trg_maintenance_before_update
 BEFORE UPDATE ON maintenance
 FOR EACH ROW
 BEGIN
+    IF NEW.unit_id <> OLD.unit_id
+       AND EXISTS (SELECT 1 FROM damage_reports WHERE maintenance_id = OLD.maintenance_id) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'This ticket was raised by a damaged return and must stay on that unit';
+    END IF;
     IF OLD.status IN ('RESOLVED','WRITTEN_OFF') AND NEW.status <> OLD.status THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'A closed maintenance ticket cannot be reopened';
     END IF;
@@ -229,7 +291,7 @@ BEGIN
     END IF;
 END$$
 
--- T7. Repaired units come back as GOOD; written-off units are RETIRED.
+-- T9. Repaired units come back as GOOD; written-off units are RETIRED.
 CREATE TRIGGER trg_maintenance_after_update
 AFTER UPDATE ON maintenance
 FOR EACH ROW
@@ -251,9 +313,9 @@ BEGIN
 END$$
 
 -- ---------------------------------------------------------------------
--- T8. Request state machine + review date stamping.
---     PENDING -> APPROVED | REJECTED | CANCELLED
---     APPROVED -> FULFILLED | CANCELLED,   REJECTED -> PENDING (resubmit)
+-- T10. Request state machine + review date stamping.
+--      PENDING -> APPROVED | REJECTED | CANCELLED
+--      APPROVED -> FULFILLED | CANCELLED,   REJECTED -> PENDING (resubmit)
 -- ---------------------------------------------------------------------
 CREATE TRIGGER trg_requests_before_update
 BEFORE UPDATE ON requests
@@ -284,7 +346,7 @@ BEGIN
     END IF;
 END$$
 
--- T9. Cancelling a request releases its reservations; log every change.
+-- T11. Cancelling a request releases its reservations; log every change.
 CREATE TRIGGER trg_requests_after_update
 AFTER UPDATE ON requests
 FOR EACH ROW
@@ -300,7 +362,7 @@ BEGIN
     END IF;
 END$$
 
--- T10. Cancelling an event cascades to its open requests (and, through T9,
+-- T12. Cancelling an event cascades to its open requests (and, through T11,
 --      releases every reserved unit back to the pool).
 CREATE TRIGGER trg_events_after_update
 AFTER UPDATE ON events
@@ -314,6 +376,50 @@ BEGIN
         INSERT INTO activity_log (entity_type, entity_id, action, details)
         VALUES ('event', NEW.event_id, CONCAT('EVENT_', NEW.status),
                 CONCAT(NEW.title, ': ', OLD.status, ' -> ', NEW.status));
+    END IF;
+END$$
+
+-- ---------------------------------------------------------------------
+-- T13-T15. Request lines are frozen once a request leaves PENDING: what was
+--          approved (and allocated against) cannot change afterwards.
+-- ---------------------------------------------------------------------
+CREATE TRIGGER trg_request_items_before_insert
+BEFORE INSERT ON request_items
+FOR EACH ROW
+BEGIN
+    IF (SELECT status FROM requests WHERE request_id = NEW.request_id) <> 'PENDING' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Request lines can only change while the request is PENDING';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_request_items_before_update
+BEFORE UPDATE ON request_items
+FOR EACH ROW
+BEGIN
+    IF (SELECT status FROM requests WHERE request_id = OLD.request_id) <> 'PENDING' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Request lines can only change while the request is PENDING';
+    END IF;
+END$$
+
+CREATE TRIGGER trg_request_items_before_delete
+BEFORE DELETE ON request_items
+FOR EACH ROW
+BEGIN
+    IF (SELECT status FROM requests WHERE request_id = OLD.request_id) <> 'PENDING' THEN
+        SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Request lines can only change while the request is PENDING';
+    END IF;
+END$$
+
+-- T16. A unit that has circulated cannot change resource type, because every
+--      past allocation reads its resource through the unit.
+CREATE TRIGGER trg_resource_units_before_update
+BEFORE UPDATE ON resource_units
+FOR EACH ROW
+BEGIN
+    IF NEW.resource_id <> OLD.resource_id
+       AND EXISTS (SELECT 1 FROM allocations WHERE unit_id = OLD.unit_id) THEN
+        SIGNAL SQLSTATE '45000'
+            SET MESSAGE_TEXT = 'This unit has circulation history, so its resource type cannot be changed';
     END IF;
 END$$
 
