@@ -28,7 +28,7 @@ Open <http://127.0.0.1:5000>. `setup_db.py` resets the data, so every step below
 | # | Click | What to say |
 |---|---|---|
 | 1 | **Dashboard** | "Every number is a live SQL query on views. 864 reuses have avoided ₹2.78 lakh of spending and about 406 kg of disposable waste. The pool bar comes from `v_unit_status`, which *derives* each unit's status, so it is never stored and can never be wrong." Point at *Needs attention*: overdue walkie-talkies and predicted shortages. |
-| 2 | **Schema** (sidebar) | Show the ER diagram: 12 entities, 16 relationships. Scroll to show PK / FK / UQ / CK badges read live from `information_schema`, plus the 5 views, 11 triggers and 2 routines. |
+| 2 | **Schema** (sidebar) | Show the ER diagram: 13 entities, 17 relationships. Scroll to show PK / FK / UQ / CK badges read live from `information_schema`, plus the 5 views, 16 triggers and 2 routines. Click the **Dark / Light** switch at the top of the sidebar: the whole app, including the ER diagram, changes theme instantly and remembers your choice. |
 | 3 | **Events → Utsav 2026** | Fest of 2,500 people, 16 resource lines, 0% covered so far. Click its request. |
 | 4 | **Request #19** | "Free in window" is the stored function `fn_available_units()` computed for 18–20 Dec. Red numbers = the pool cannot cover it. Choose reviewer **Dr. Kiran Bhat**, click **Approve** (a trigger stamps `reviewed_on`). |
 | 5 | **Auto-allocate units** | Runs `CALL sp_auto_allocate(19, @n)`. Expected: "reserved 128 unit(s). 47 unit(s) are still short" – the pool genuinely cannot cover a 2,500-person fest, which the *Shortage forecast* report predicted. Scroll: each unit shows its owner department – "borrowed" = cross-department sharing. Ranking: own department → least used → best condition, via `ROW_NUMBER() OVER (PARTITION BY resource_id …)`. |
@@ -69,9 +69,21 @@ In `request_items`, `qty_requested` depends on the whole key. `resource_name` wo
 transitive. Unit status is not stored at all – it is derived in a view.
 
 **Q: Is anything not in 3NF?**
-Yes, two guarded exceptions. `allocations.resource_id` is determined by `unit_id`, but it is needed for the
-composite foreign key to `request_items`; and `maintenance.unit_id` is needed for tickets that have no
-allocation. Triggers reject any inconsistent value, so no anomaly is possible.
+No. Every table is in 3NF, and in fact BCNF: every determinant is a candidate key. An audit found two real
+violations in the first version, and both were removed (see `docs/NORMALIZATION.md`):
+`allocations.resource_id` (because `unit_id → resource_id`, the chain `allocation_id → unit_id → resource_id`
+was transitive), and `maintenance.allocation_id` (chain `maintenance_id → allocation_id → unit_id`). The ticket
+link now lives in the two-column table `damage_reports`, where both columns are candidate keys.
+
+**Q: Then how do you make sure an allocated unit is what the request asked for?**
+That is a cross-table business rule, not a dependency inside one table, so no normal form can express it.
+Trigger `trg_allocations_before_insert` checks that the unit's resource type is one of the request's lines and
+that the request is not over-allocated. No trigger copies or synchronises duplicated data.
+
+**Q: Show me a dependency that looks real but isn't.**
+In the data, does the organiser decide the host department? No: *Blood Donation Drive* is hosted by SAC but
+organised by Vikram Singh from CE. Does the owner decide where a unit is stored? No: 41 units owned by
+departments are kept in the Central Store. Counterexample rows prove these are not functional dependencies.
 
 **Q: How do you prevent double booking?**
 Three layers: (1) the function and procedure only pick free units; (2) trigger
