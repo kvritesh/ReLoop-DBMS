@@ -77,13 +77,14 @@ HAVING SUM(r.unit_value) > 50000
  ORDER BY total_value DESC;
 
 -- @q 2. Aggregates | Q7 Monthly reuse trend (GROUP BY on an expression)
--- Every RETURNED allocation is one reuse; waste and cost avoided come from the resource type.
+-- Every RETURNED allocation is one reuse; the resource type is reached through the unit (3NF: it is not stored on allocations).
 SELECT DATE_FORMAT(a.returned_on, '%Y-%m')  AS month,
        COUNT(*)                             AS reuses,
        ROUND(SUM(r.waste_per_use_kg), 1)    AS waste_avoided_kg,
        SUM(r.single_use_cost)               AS cost_avoided
   FROM allocations a
-  JOIN resources r ON r.resource_id = a.resource_id
+  JOIN resource_units u ON u.unit_id     = a.unit_id
+  JOIN resources      r ON r.resource_id = u.resource_id
  WHERE a.status = 'RETURNED'
  GROUP BY DATE_FORMAT(a.returned_on, '%Y-%m')
  ORDER BY month;

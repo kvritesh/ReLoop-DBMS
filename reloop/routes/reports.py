@@ -31,16 +31,17 @@ SELECT r.resource_name,
                     * (DATEDIFF(%(date_to)s, %(date_from)s) + 1), 0), 1)               AS utilization_pct
   FROM resources r
   JOIN categories c ON c.category_id = r.category_id
-  LEFT JOIN (SELECT a.resource_id,
+  LEFT JOIN (SELECT ua.resource_id,
                     COUNT(*) AS bookings,
                     SUM(DATEDIFF(LEAST(e.end_date, %(date_to)s),
                                  GREATEST(e.start_date, %(date_from)s)) + 1) AS unit_days
                FROM allocations a
+               JOIN resource_units ua ON ua.unit_id   = a.unit_id
                JOIN requests rq ON rq.request_id = a.request_id
                JOIN events   e  ON e.event_id    = rq.event_id
               WHERE a.status IN ('RESERVED','CHECKED_OUT','RETURNED')
                 AND e.start_date <= %(date_to)s AND e.end_date >= %(date_from)s
-              GROUP BY a.resource_id) b ON b.resource_id = r.resource_id
+              GROUP BY ua.resource_id) b ON b.resource_id = r.resource_id
  ORDER BY utilization_pct DESC""",
     },
     {
@@ -84,7 +85,7 @@ SELECT RANK() OVER (ORDER BY cost_avoided DESC)  AS rank_by_savings,
         "slug": "sharing",
         "title": "Cross-department circulation",
         "question": "Whose equipment is used at whose events? This is the core value of a shared pool.",
-        "concepts": "Same table joined twice (owner vs borrower department), 6-table INNER JOIN, COUNT, SUM",
+        "concepts": "Same table joined twice (owner vs borrower department), 7-table INNER JOIN, COUNT, SUM",
         "bar": ("flow", "loans", ""),
         "sql": """
 SELECT CONCAT(o.dept_code, ' → ', b.dept_code) AS flow,
@@ -99,7 +100,7 @@ SELECT CONCAT(o.dept_code, ' → ', b.dept_code) AS flow,
   JOIN requests       rq ON rq.request_id = a.request_id
   JOIN events         e  ON e.event_id    = rq.event_id
   JOIN departments    b  ON b.dept_id     = e.dept_id
-  JOIN resources      r  ON r.resource_id = a.resource_id
+  JOIN resources      r  ON r.resource_id = u.resource_id
  WHERE a.status = 'RETURNED'
    AND o.dept_id <> b.dept_id
  GROUP BY o.dept_code, b.dept_code, o.dept_name, b.dept_name
@@ -163,12 +164,12 @@ SELECT e.title                                                       AS event,
         "slug": "maintenance",
         "title": "Damage and repair hotspots",
         "question": "Which resource types break most often, what do repairs cost, and how long do they take?",
-        "concepts": "INNER JOIN, COUNT, SUM, AVG, MIN, MAX, conditional aggregation, HAVING",
+        "concepts": "INNER + LEFT JOIN, COUNT, SUM, AVG, MIN, MAX, conditional aggregation, HAVING",
         "bar": ("resource_name", "total_repair_cost", "₹"),
         "sql": """
 SELECT r.resource_name,
        COUNT(*)                                                    AS tickets,
-       SUM(m.allocation_id IS NOT NULL)                            AS from_damaged_returns,
+       COUNT(dr.allocation_id)                                     AS from_damaged_returns,
        SUM(m.status IN ('OPEN','IN_PROGRESS'))                     AS still_open,
        SUM(m.status = 'WRITTEN_OFF')                               AS written_off,
        SUM(m.repair_cost)                                          AS total_repair_cost,
@@ -179,6 +180,7 @@ SELECT r.resource_name,
   FROM maintenance m
   JOIN resource_units u ON u.unit_id     = m.unit_id
   JOIN resources      r ON r.resource_id = u.resource_id
+  LEFT JOIN damage_reports dr ON dr.maintenance_id = m.maintenance_id
  GROUP BY r.resource_id, r.resource_name
 HAVING tickets >= 1
  ORDER BY total_repair_cost DESC, tickets DESC""",

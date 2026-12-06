@@ -32,7 +32,8 @@ SELECT DATE_FORMAT(a.returned_on, '%Y-%m')          AS month_key,
        ROUND(SUM(r.waste_per_use_kg), 1)            AS waste_kg,
        ROUND(SUM(r.single_use_cost), 0)             AS cost_avoided
   FROM allocations a
-  JOIN resources r ON r.resource_id = a.resource_id
+  JOIN resource_units u ON u.unit_id = a.unit_id
+  JOIN resources r ON r.resource_id = u.resource_id
  WHERE a.status = 'RETURNED'
  GROUP BY month_key, month_label
  ORDER BY month_key

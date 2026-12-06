@@ -127,14 +127,14 @@ EVENTS = [
     ("IoT Bootcamp", "WORKSHOP", "ECE", "Kavya Reddy", "Innovation Lab", D(2026, 11, 7), D(2026, 11, 8), 55, "DONE"),
     ("Bridge Design Challenge", "FEST", "CE", "Vikram Singh", "Central Lawn", D(2026, 11, 14), D(2026, 11, 14), 300, "CANCELLED"),
     ("AI Research Symposium", "CONFERENCE", "CSE", "Arjun Nair", "Seminar Hall A", D(2026, 11, 20), D(2026, 11, 21), 150, "DONE"),
-    ("Blood Donation Drive", "MEETUP", "SAC", "Neha Sharma", "Student Centre Atrium", D(2026, 11, 25), D(2026, 11, 25), 250, "DONE"),
+    ("Blood Donation Drive", "MEETUP", "SAC", "Vikram Singh", "Student Centre Atrium", D(2026, 11, 25), D(2026, 11, 25), 250, "DONE"),
     ("Design Thinking Expo", "FEST", "DES", "Tanvi Shah", "Design Studio Gallery", D(2026, 12, 4), D(2026, 12, 7), 400, "ONGOING"),
     ("Tech Talk Series #3: Cloud Native", "SEMINAR", "ECE", "Kavya Reddy", "Seminar Hall B", D(2026, 12, 10), D(2026, 12, 10), 100, "RESERVED"),
     ("Alumni Meet 2026", "MEETUP", "CSE", "Sneha Kulkarni", "Central Lawn", D(2026, 12, 12), D(2026, 12, 12), 250, "RESERVED"),
     ("Utsav 2026 - Annual Cultural Fest", "FEST", "CULT", "Ananya Das", "Open Air Theatre", D(2026, 12, 18), D(2026, 12, 20), 2500, "PENDING"),
     ("Robo Wars 2027", "FEST", "ME", "Rohan Deshmukh", "Indoor Sports Complex", D(2027, 1, 9), D(2027, 1, 10), 600, "APPROVED"),
     ("Startup Pitch Day", "MEETUP", "MBA", "Aditya Malhotra", "Seminar Hall A", D(2027, 1, 16), D(2027, 1, 16), 120, "PENDING"),
-    ("Republic Day Celebration", "CULTURAL", "SAC", "Neha Sharma", "Central Lawn", D(2027, 1, 26), D(2027, 1, 26), 1500, "NONE"),
+    ("Republic Day Celebration", "CULTURAL", "SAC", "Siddharth Rao", "Central Lawn", D(2027, 1, 26), D(2027, 1, 26), 1500, "NONE"),
 ]
 
 DESCRIPTIONS = {
@@ -246,6 +246,12 @@ def main():
             acquired = D(2023, 1, 1) + dt.timedelta(days=random.randint(0, 1250))
             cond = "NEW" if acquired >= D(2026, 3, 1) else random.choice(["GOOD"] * 6 + ["FAIR"])
             loc = "Central Store" if owner in ("SAC", "CULT") else f"{owner} Store Room"
+            # storage location is a fact about the unit, not its owner: some
+            # department-owned units live in the Central Store and vice versa
+            if uid % 5 == 0 and owner not in ("SAC", "CULT"):
+                loc = "Central Store"
+            elif uid % 9 == 0 and owner in ("SAC", "CULT"):
+                loc = "Student Centre Annex"
             units.append({"id": uid, "resource": r["id"], "sku": sku, "owner": owner, "cond": cond,
                           "blocks": [], "uses": 0,
                           "tag": f"{sku}-{n:03d}", "acq": acquired, "loc": loc})
@@ -259,6 +265,7 @@ def main():
 
     # ---- events, requests, allocations ---------------------------------
     event_rows, req_rows, item_rows, alloc_rows, maint_rows, logs = [], [], [], [], [], []
+    damage_rows = []
     req_id = alloc_id = maint_id = 0
 
     def log(ts, etype, eid, action, details):
@@ -269,7 +276,9 @@ def main():
     def add_maint(unit, alloc, issue, reported, status, cost, resolved):
         nonlocal maint_id
         maint_id += 1
-        maint_rows.append((maint_id, unit["id"], alloc, issue, reported, status, cost, resolved))
+        maint_rows.append((maint_id, unit["id"], issue, reported, status, cost, resolved))
+        if alloc is not None:
+            damage_rows.append((alloc, maint_id))
         log(at(reported, 12, 15), "unit", unit["id"], "MAINTENANCE_OPENED", f"{unit['tag']}: {issue}")
         if resolved:
             log(at(resolved, 16, 40), "unit", unit["id"], f"MAINTENANCE_{status}",
@@ -356,18 +365,18 @@ def main():
                 alloc_id += 1
                 total += 1
                 if plan == "CANCELLED":
-                    alloc_rows.append((alloc_id, rid, u["resource"], u["id"], "CANCELLED", allocated_on,
+                    alloc_rows.append((alloc_id, rid, u["id"], "CANCELLED", allocated_on,
                                        None, None, None, None))
                     continue
                 if plan == "RESERVED":
-                    alloc_rows.append((alloc_id, rid, u["resource"], u["id"], "RESERVED", allocated_on,
+                    alloc_rows.append((alloc_id, rid, u["id"], "RESERVED", allocated_on,
                                        None, None, None, None))
                     u["blocks"].append((start - dt.timedelta(days=1), end + dt.timedelta(days=1)))
                     continue
                 if plan == "ONGOING" or (sku == "COM-WLK" and overdue_left > 0):
                     if plan != "ONGOING":
                         overdue_left -= 1
-                    alloc_rows.append((alloc_id, rid, u["resource"], u["id"], "CHECKED_OUT", allocated_on,
+                    alloc_rows.append((alloc_id, rid, u["id"], "CHECKED_OUT", allocated_on,
                                        checkout_ts, None, None, None))
                     # overdue radios are blocked indefinitely; ongoing-event units until the day after it ends
                     u["blocks"].append((start - dt.timedelta(days=1),
@@ -386,7 +395,7 @@ def main():
                     new_cond = "FAIR" if random.random() < 0.06 else "GOOD"
                 else:
                     new_cond = u["cond"]
-                alloc_rows.append((alloc_id, rid, u["resource"], u["id"], "RETURNED", allocated_on,
+                alloc_rows.append((alloc_id, rid, u["id"], "RETURNED", allocated_on,
                                    checkout_ts, return_ts, new_cond, notes))
                 u["blocks"].append((start - dt.timedelta(days=1), end + dt.timedelta(days=1)))
                 if new_cond == "DAMAGED":
@@ -467,19 +476,20 @@ def main():
         insert("requests", ["request_id", "event_id", "requested_by", "request_date", "priority", "status",
                             "reviewed_by", "reviewed_on", "review_note"], [tuple(r) for r in req_rows]),
         insert("request_items", ["request_id", "resource_id", "qty_requested", "purpose"], item_rows),
-        insert("allocations", ["allocation_id", "request_id", "resource_id", "unit_id", "status", "allocated_on",
+        insert("allocations", ["allocation_id", "request_id", "unit_id", "status", "allocated_on",
                                "checked_out_on", "returned_on", "return_condition", "return_notes"], alloc_rows),
-        insert("maintenance", ["maintenance_id", "unit_id", "allocation_id", "issue", "reported_on", "status",
+        insert("maintenance", ["maintenance_id", "unit_id", "issue", "reported_on", "status",
                                "repair_cost", "resolved_on"], maint_rows),
+        insert("damage_reports", ["allocation_id", "maintenance_id"], damage_rows),
         insert("activity_log", ["log_id", "entity_type", "entity_id", "action", "details", "logged_at"], log_rows),
     ]
     OUT.write_text("\n".join(parts), encoding="utf-8")
     statuses = {}
     for a in alloc_rows:
-        statuses[a[4]] = statuses.get(a[4], 0) + 1
+        statuses[a[3]] = statuses.get(a[3], 0) + 1
     print(f"wrote {OUT.name}: {len(event_rows)} events, {len(units)} units, {len(req_rows)} requests, "
           f"{len(item_rows)} lines, {len(alloc_rows)} allocations {statuses}, {len(maint_rows)} maintenance "
-          f"({sum(1 for m in maint_rows if m[5] in ('OPEN', 'IN_PROGRESS'))} open), {len(retired)} retired, "
+          f"({sum(1 for m in maint_rows if m[4] in ('OPEN', 'IN_PROGRESS'))} open), {len(retired)} retired, {len(damage_rows)} damage reports, "
           f"{len(log_rows)} log rows")
 
 

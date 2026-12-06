@@ -28,10 +28,11 @@ ENTITIES = {
                             ("reviewed_on", ""), ("review_note", "")]),
     "request_items": ((620, 350), [("request_id", "PK,FK"), ("resource_id", "PK,FK"), ("qty_requested", "CK"),
                                   ("purpose", "")]),
-    "allocations": ((910, 310), [("allocation_id", "PK"), ("request_id", "FK"), ("resource_id", "FK"),
-                                ("unit_id", "FK"), ("status", ""), ("allocated_on", ""), ("checked_out_on", ""),
+    "damage_reports": ((620, 560), [("allocation_id", "PK,FK"), ("maintenance_id", "UQ,FK")]),
+    "allocations": ((910, 300), [("allocation_id", "PK"), ("request_id", "FK"), ("unit_id", "FK"),
+                                ("status", ""), ("allocated_on", ""), ("checked_out_on", ""),
                                 ("returned_on", ""), ("return_condition", ""), ("return_notes", "")]),
-    "maintenance": ((910, 590), [("maintenance_id", "PK"), ("unit_id", "FK"), ("allocation_id", "FK"),
+    "maintenance": ((910, 600), [("maintenance_id", "PK"), ("unit_id", "FK"),
                                 ("issue", ""), ("reported_on", ""), ("status", ""), ("repair_cost", "CK"),
                                 ("resolved_on", "")]),
     "categories": ((1200, 50), [("category_id", "PK"), ("category_name", "UQ"), ("description", "")]),
@@ -70,6 +71,13 @@ def crow(x, y, direction):
 def one(x, y, direction):
     d = -1 if direction == "L" else 1
     parts.append(f'<path d="M{x + d * 6},{y - 6} V{y + 6} M{x + d * 10},{y - 6} V{y + 6}" class="rel"/>')
+
+
+def zero_one(x, y, direction):
+    """'zero or one' end: a bar and a small circle."""
+    d = -1 if direction == "L" else 1
+    parts.append(f'<path d="M{x + d * 6},{y - 6} V{y + 6}" class="rel"/>')
+    parts.append(f'<circle cx="{x + d * 14}" cy="{y}" r="4" class="rel ring"/>')
 
 
 def label(x, y, text):
@@ -125,16 +133,17 @@ def main():
     one(x1, y1, "L"); crow(x2, y2, "L")
     label(x1 - 12, 320, "contains")
     edge("resources", "resource_id", "L", "request_items", "resource_id", "R", 875, "requested as", 1000, 239)
-    edge("request_items", "request_id", "R", "allocations", "request_id", "L", 893, "fulfilled by", 893, 410)
+    edge("requests", "request_id", "R", "allocations", "request_id", "L", 893, "receives", 893, 250)
     edge("resource_units", "unit_id", "L", "allocations", "unit_id", "R", 1168, "assigned", 1168, 420)
     edge("resource_units", "unit_id", "L", "maintenance", "unit_id", "R", 1180, "repaired", 1172, 600)
-    x1, y1 = anchor("allocations", "allocation_id", "L")
-    x2, y2 = anchor("maintenance", "allocation_id", "L")
-    parts.append(f'<path d="M{x1},{y1} H{x1 - 28} V{y2} H{x2}" class="rel"/>')
-    one(x1, y1, "L")
-    # optional many (0..N): circle + crow's foot
-    crow(x2, y2, "L")
-    label(x1 - 28, 560, "may open")
+    # optional 1:1 relationship allocation -> maintenance, stored as damage_reports
+    for src, src_attr, xm, txt, ly in [("allocations", "allocation_id", 880, "reported in", 520),
+                                       ("maintenance", "maintenance_id", 866, "raised by", 640)]:
+        x1, y1 = anchor(src, src_attr, "L")
+        x2, y2 = anchor("damage_reports", src_attr, "R")
+        parts.append(f'<path d="M{x1},{y1} H{xm} V{y2} H{x2}" class="rel"/>')
+        one(x1, y1, "L"); zero_one(x2, y2, "R")
+        label(xm, ly, txt)
     # categories -> resources and resources -> units: loops on the right
     for (s, sa, d, da, xr, txt, ly) in [("categories", "category_id", "resources", "category_id", 1448, "groups", 150),
                                         ("resources", "resource_id", "resource_units", "resource_id", 1462, "stocked as", 380)]:
@@ -152,38 +161,49 @@ def main():
     crow(x2, y2, "R")
     label(760, 28, "contributes units to the shared pool")
 
-    body = []
     for name in ENTITIES:
         draw_entity(name)
-    body = parts
-    note = ('<text x="40" y="800" class="note">PK primary key · FK foreign key · UQ unique · CK check constraint · '
-            '|| one · crow\'s foot many · activity_log is an audit table filled by triggers (no FKs by design)</text>')
-    svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 815" width="1500" height="815" font-family="Segoe UI, Arial, sans-serif">
+    body = "".join(parts)
+    note = ("PK primary key · FK foreign key · UQ unique · CK check · || one · crow's foot many · "
+            "o| zero or one · activity_log is an audit table filled by triggers (no FKs by design)")
+    themes = {
+        "er_diagram.svg": dict(bg="#fbfcfb", box="#ffffff", stroke="#2f6f55", head="#1f6f50", title="#ffffff",
+                               attr="#23302a", key="#6b7a73", rel="#3d5a4d", lbl="#3d5a4d", lblbg="#f4f7f5",
+                               note="#5f6b65", heading="#17201c", audit="#9aa5a0", audithead="#7d8a84"),
+        "er_diagram_dark.svg": dict(bg="#0f1311", box="#151a17", stroke="#2c5d48", head="#1b5a40", title="#eafff4",
+                                    attr="#d3ddd7", key="#8a978f", rel="#6f9c86", lbl="#9fd1b8", lblbg="#0f1311",
+                                    note="#8a978f", heading="#e8eeea", audit="#4b5751", audithead="#36423c"),
+    }
+    for fname, c in themes.items():
+        svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1500 815" width="1500" height="815" font-family="Segoe UI, Arial, sans-serif">
 <style>
-  .box {{ fill: #ffffff; stroke: #2f6f55; stroke-width: 1.4; }}
-  .audit .box {{ stroke: #9aa5a0; stroke-dasharray: 4 3; }}
-  .head {{ fill: #1f6f50; }}
-  .audit .head {{ fill: #7d8a84; }}
-  .title {{ fill: #fff; font-size: 13.5px; font-weight: 700; }}
-  .attr {{ fill: #23302a; font-size: 12px; }}
+  .box {{ fill: {c['box']}; stroke: {c['stroke']}; stroke-width: 1.4; }}
+  .audit .box {{ stroke: {c['audit']}; stroke-dasharray: 4 3; }}
+  .head {{ fill: {c['head']}; }}
+  .audit .head {{ fill: {c['audithead']}; }}
+  .title {{ fill: {c['title']}; font-size: 13.5px; font-weight: 700; }}
+  .attr {{ fill: {c['attr']}; font-size: 12px; }}
   .attr.pk {{ font-weight: 700; text-decoration: underline; }}
-  .key {{ fill: #6b7a73; font-size: 10px; font-weight: 700; text-anchor: end; }}
-  .rel {{ fill: none; stroke: #3d5a4d; stroke-width: 1.3; }}
-  .rel-long {{ stroke-dasharray: 0; }}
-  .lbl {{ fill: #3d5a4d; font-size: 11px; font-style: italic; text-anchor: middle; }}
-  .lbl-bg {{ fill: #f4f7f5; }}
-  .note {{ fill: #5f6b65; font-size: 11.5px; }}
-  .heading {{ fill: #17201c; font-size: 16px; font-weight: 700; }}
+  .key {{ fill: {c['key']}; font-size: 10px; font-weight: 700; text-anchor: end; }}
+  .rel {{ fill: none; stroke: {c['rel']}; stroke-width: 1.3; }}
+  .ring {{ fill: {c['bg']}; }}
+  .lbl {{ fill: {c['lbl']}; font-size: 11px; font-style: italic; text-anchor: middle; }}
+  .lbl-bg {{ fill: {c['lblbg']}; }}
+  .note {{ fill: {c['note']}; font-size: 11.5px; }}
+  .heading {{ fill: {c['heading']}; font-size: 16px; font-weight: 700; }}
 </style>
-<rect width="1500" height="815" fill="#fbfcfb"/>
-<text x="40" y="20" class="heading">ReLoop - Entity Relationship Diagram (12 entities, 16 relationships)</text>
-{''.join(body)}
-{note}
+<rect width="1500" height="815" fill="{c['bg']}"/>
+<text x="40" y="20" class="heading">ReLoop - Entity Relationship Diagram (13 entities, 17 relationships, 3NF)</text>
+{body}
+<text x="40" y="800" class="note">{note}</text>
 </svg>"""
-    for out in (ROOT / "static" / "img" / "er_diagram.svg", ROOT / "docs" / "er_diagram.svg"):
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(svg, encoding="utf-8")
-        print("wrote", out.relative_to(ROOT))
+        targets = [ROOT / "static" / "img" / fname]
+        if fname == "er_diagram.svg":
+            targets.append(ROOT / "docs" / fname)
+        for out in targets:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(svg, encoding="utf-8")
+            print("wrote", out.relative_to(ROOT))
 
 
 if __name__ == "__main__":

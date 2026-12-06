@@ -36,14 +36,14 @@ def desk():
         SELECT a.allocation_id, a.request_id, u.unit_id, u.asset_tag, r.resource_name, r.unit_value, e.title,
                e.end_date, DATEDIFF(CURRENT_DATE, e.end_date) AS days_late
           FROM allocations a JOIN resource_units u ON u.unit_id = a.unit_id
-          JOIN resources r ON r.resource_id = a.resource_id
+          JOIN resources r ON r.resource_id = u.resource_id
           JOIN requests rq ON rq.request_id = a.request_id JOIN events e ON e.event_id = rq.event_id
          WHERE a.status = 'CHECKED_OUT' AND e.end_date < CURRENT_DATE
          ORDER BY days_late DESC""")
     recent_returns = db.query("""
         SELECT a.returned_on, u.unit_id, u.asset_tag, r.resource_name, a.return_condition, a.return_notes, e.title
           FROM allocations a JOIN resource_units u ON u.unit_id = a.unit_id
-          JOIN resources r ON r.resource_id = a.resource_id
+          JOIN resources r ON r.resource_id = u.resource_id
           JOIN requests rq ON rq.request_id = a.request_id JOIN events e ON e.event_id = rq.event_id
          WHERE a.status = 'RETURNED' ORDER BY a.returned_on DESC, a.allocation_id DESC LIMIT 12""")
     return render_template("circulation/desk.html", pickups=pickups, out_now=out_now, overdue_units=overdue_units,
@@ -64,10 +64,12 @@ def maintenance():
         where, args = "", []
     rows = db.query(f"""
         SELECT mt.*, u.asset_tag, u.condition_state, r.resource_name, r.unit_value, e.title AS event_title,
+               dr.allocation_id AS from_allocation,
                DATEDIFF(COALESCE(mt.resolved_on, CURRENT_DATE), mt.reported_on) AS days_open
           FROM maintenance mt JOIN resource_units u ON u.unit_id = mt.unit_id
           JOIN resources r ON r.resource_id = u.resource_id
-          LEFT JOIN allocations a ON a.allocation_id = mt.allocation_id
+          LEFT JOIN damage_reports dr ON dr.maintenance_id = mt.maintenance_id
+          LEFT JOIN allocations a ON a.allocation_id = dr.allocation_id
           LEFT JOIN requests rq ON rq.request_id = a.request_id
           LEFT JOIN events e ON e.event_id = rq.event_id
           {where}
@@ -105,7 +107,8 @@ def maintenance_update(ticket_id):
     if request.form.get("action") == "delete":
         try:
             n = db.execute("DELETE FROM maintenance WHERE maintenance_id = %s AND status = 'OPEN' "
-                           "AND allocation_id IS NULL", (ticket_id,))
+                           "AND NOT EXISTS (SELECT 1 FROM damage_reports dr WHERE dr.maintenance_id = maintenance.maintenance_id)",
+                           (ticket_id,))
             db.commit()
             flash("Ticket deleted." if n else "Only manually opened tickets that are still OPEN can be deleted.",
                   "success" if n else "error")

@@ -145,7 +145,7 @@ def detail(item_id):
     allocations = db.query("""
         SELECT a.*, u.asset_tag, u.condition_state, r.resource_name, d.dept_code AS owner_dept
           FROM allocations a JOIN resource_units u ON u.unit_id = a.unit_id
-          JOIN resources r ON r.resource_id = a.resource_id JOIN departments d ON d.dept_id = u.owner_dept_id
+          JOIN resources r ON r.resource_id = u.resource_id JOIN departments d ON d.dept_id = u.owner_dept_id
          WHERE a.request_id = %s
          ORDER BY FIELD(a.status,'CHECKED_OUT','RESERVED','RETURNED','CANCELLED'), r.resource_name, u.asset_tag""",
                            (item_id,))

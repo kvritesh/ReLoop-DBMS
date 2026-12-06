@@ -1,6 +1,7 @@
 -- =====================================================================
 --  ReLoop - Event Resource Circulation System
 --  File 01: Tables, keys and constraints  (MySQL 8.0.16+ / InnoDB)
+--  Every table is in 3NF (in fact BCNF) - see docs/NORMALIZATION.md
 --
 --  Run order: 01_schema -> 02_seed -> 03_views -> 04_triggers -> 05_procedures
 --  `python scripts/setup_db.py` runs all five files in this order.
@@ -9,7 +10,7 @@
 -- =====================================================================
 
 SET FOREIGN_KEY_CHECKS = 0;
-DROP TABLE IF EXISTS activity_log, maintenance, allocations, request_items, requests,
+DROP TABLE IF EXISTS activity_log, damage_reports, maintenance, allocations, request_items, requests,
                      resource_units, resources, categories, events, venues, members, departments;
 SET FOREIGN_KEY_CHECKS = 1;
 
@@ -132,7 +133,10 @@ CREATE TABLE resources (
 
 -- ---------------------------------------------------------------------
 -- 7. RESOURCE_UNITS: individual physical items with an asset tag.
---    owner_dept_id = department that contributed the unit to the shared pool.
+--    owner_dept_id    = department that contributed the unit to the shared pool.
+--    storage_location = where this particular unit is kept; independent of the
+--                       owner (pooled units are often kept in the Central Store).
+--    asset_tag is an opaque label: no query derives anything from its text.
 --    Live status (available / reserved / checked out / in maintenance) is NOT
 --    stored: it is derived from allocations + maintenance in view v_unit_status.
 -- ---------------------------------------------------------------------
@@ -198,13 +202,16 @@ CREATE TABLE request_items (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 10. ALLOCATIONS: a specific physical unit assigned to a request line.
+-- 10. ALLOCATIONS: a specific physical unit assigned to a request.
+--     The resource type is NOT stored here: it is a fact about the unit
+--     (unit_id -> resource_id) and is read through resource_units. Storing it
+--     again would create the transitive dependency
+--     allocation_id -> unit_id -> resource_id (a 3NF violation).
 --     Lifecycle: RESERVED -> CHECKED_OUT -> RETURNED   (or RESERVED -> CANCELLED)
 -- ---------------------------------------------------------------------
 CREATE TABLE allocations (
     allocation_id     INT UNSIGNED  NOT NULL AUTO_INCREMENT,
     request_id        INT UNSIGNED  NOT NULL,
-    resource_id       INT UNSIGNED  NOT NULL,
     unit_id           INT UNSIGNED  NOT NULL,
     status            ENUM('RESERVED','CHECKED_OUT','RETURNED','CANCELLED') NOT NULL DEFAULT 'RESERVED',
     allocated_on      DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -217,8 +224,8 @@ CREATE TABLE allocations (
     CONSTRAINT ck_alloc_checkout      CHECK (status NOT IN ('CHECKED_OUT','RETURNED') OR checked_out_on IS NOT NULL),
     CONSTRAINT ck_alloc_returned      CHECK (status <> 'RETURNED' OR (returned_on IS NOT NULL AND return_condition IS NOT NULL)),
     CONSTRAINT ck_alloc_return_order  CHECK (returned_on IS NULL OR returned_on >= checked_out_on),
-    CONSTRAINT fk_alloc_request_item  FOREIGN KEY (request_id, resource_id)
-        REFERENCES request_items (request_id, resource_id) ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_alloc_request       FOREIGN KEY (request_id) REFERENCES requests (request_id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
     CONSTRAINT fk_alloc_unit          FOREIGN KEY (unit_id) REFERENCES resource_units (unit_id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
     INDEX ix_alloc_unit_status (unit_id, status),
@@ -226,13 +233,15 @@ CREATE TABLE allocations (
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 11. MAINTENANCE: repair tickets. Opened automatically by a trigger when a
---     unit is returned DAMAGED, or manually by the storekeeper.
+-- 11. MAINTENANCE: repair tickets for a unit. Opened automatically by a
+--     trigger when a unit is returned DAMAGED, or manually by the storekeeper.
+--     Which return (if any) raised a ticket is recorded in damage_reports,
+--     not here, so this table has no nullable foreign key and no
+--     maintenance_id -> allocation_id -> unit_id transitive dependency.
 -- ---------------------------------------------------------------------
 CREATE TABLE maintenance (
     maintenance_id  INT UNSIGNED   NOT NULL AUTO_INCREMENT,
     unit_id         INT UNSIGNED   NOT NULL,
-    allocation_id   INT UNSIGNED   NULL,
     issue           VARCHAR(255)   NOT NULL,
     reported_on     DATE           NOT NULL DEFAULT (CURRENT_DATE),
     status          ENUM('OPEN','IN_PROGRESS','RESOLVED','WRITTEN_OFF') NOT NULL DEFAULT 'OPEN',
@@ -244,14 +253,31 @@ CREATE TABLE maintenance (
     CONSTRAINT ck_maint_closed       CHECK (status IN ('OPEN','IN_PROGRESS') OR resolved_on IS NOT NULL),
     CONSTRAINT fk_maint_unit         FOREIGN KEY (unit_id)       REFERENCES resource_units (unit_id)
         ON UPDATE CASCADE ON DELETE RESTRICT,
-    CONSTRAINT fk_maint_allocation   FOREIGN KEY (allocation_id) REFERENCES allocations (allocation_id)
-        ON UPDATE CASCADE ON DELETE SET NULL,
     INDEX ix_maint_status (status)
 ) ENGINE = InnoDB;
 
 -- ---------------------------------------------------------------------
--- 12. ACTIVITY_LOG: append-only audit trail written by triggers.
---     Deliberately has no foreign keys so history survives deletions.
+-- 12. DAMAGE_REPORTS: records that a damaged return raised a maintenance
+--     ticket - an optional one-to-one relationship between allocations and
+--     maintenance, stored as its own relation (no NULLs). Both columns are
+--     candidate keys: one return raises at most one ticket and one ticket
+--     comes from at most one return.
+-- ---------------------------------------------------------------------
+CREATE TABLE damage_reports (
+    allocation_id   INT UNSIGNED  NOT NULL,
+    maintenance_id  INT UNSIGNED  NOT NULL,
+    CONSTRAINT pk_damage_reports        PRIMARY KEY (allocation_id),
+    CONSTRAINT uq_damage_maintenance    UNIQUE (maintenance_id),
+    CONSTRAINT fk_damage_allocation     FOREIGN KEY (allocation_id)  REFERENCES allocations (allocation_id)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    CONSTRAINT fk_damage_maintenance    FOREIGN KEY (maintenance_id) REFERENCES maintenance (maintenance_id)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) ENGINE = InnoDB;
+
+-- ---------------------------------------------------------------------
+-- 13. ACTIVITY_LOG: append-only audit trail written by triggers.
+--     Deliberately has no foreign keys so history survives deletions; the
+--     details text is a point-in-time snapshot, never queried as data.
 -- ---------------------------------------------------------------------
 CREATE TABLE activity_log (
     log_id       BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
